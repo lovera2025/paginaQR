@@ -22,6 +22,7 @@ import {
   IconCorona,
   IconCruz,
   IconLupa,
+  IconRayo,
   IconReloj,
   IconSinSenal,
 } from "@/components/publico/iconos";
@@ -433,12 +434,26 @@ function BuscarEntrada({
   );
 }
 
+/** La pista de video de la cámara que está usando el scanner. */
+function trackDeVideo(): MediaStreamTrack | null {
+  const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
+  return (video?.srcObject as MediaStream | null)?.getVideoTracks()[0] ?? null;
+}
+
 /** ¿La cámara se cortó (pantalla apagada, cambio de app)? */
 function camaraCortada(): boolean {
-  const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
-  if (!video) return true;
-  const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
+  const track = trackDeVideo();
   return !track || track.readyState === "ended";
+}
+
+/** ¿Este celular deja prender el flash desde la página? (Android con Chrome sí; iPhone no.) */
+function hayLinterna(): boolean {
+  try {
+    const caps = trackDeVideo()?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+    return caps?.torch === true;
+  } catch {
+    return false;
+  }
 }
 
 export function QRScanner() {
@@ -459,6 +474,7 @@ export function QRScanner() {
   const [camError, setCamError] = useState("");
   const [ingresos, setIngresos] = useState(0);
   const [reinicio, setReinicio] = useState(0);
+  const [linterna, setLinterna] = useState<"no" | "apagada" | "prendida">("no");
   const [ahora, setAhora] = useState(() => Date.now());
 
   const evento = eventos?.find((e) => e.id === eventoId) ?? null;
@@ -651,6 +667,7 @@ export function QRScanner() {
     });
     scannerRef.current = scanner;
     setCamError("");
+    setLinterna("no");
 
     const apagar = () => {
       try {
@@ -708,6 +725,8 @@ export function QRScanner() {
           apagar();
           return;
         }
+        // Botón de linterna solo si el celular lo permite.
+        setLinterna(hayLinterna() ? "apagada" : "no");
         // Si había un resultado o la búsqueda abierta mientras reiniciaba, queda en pausa.
         if (processing.current) pausar();
       })
@@ -761,6 +780,22 @@ export function QRScanner() {
     setBuscando(false);
     processing.current = true;
     verificar(ticketId, true);
+  };
+
+  // Linterna: se prende sobre la misma cámara, sin cambiar la resolución que ya tiene.
+  const cambiarLinterna = async () => {
+    const track = trackDeVideo();
+    if (!track) return;
+    const prender = linterna !== "prendida";
+    try {
+      await track.applyConstraints({
+        ...track.getConstraints(),
+        advanced: [{ torch: prender } as MediaTrackConstraintSet],
+      });
+      setLinterna(prender ? "prendida" : "apagada");
+    } catch {
+      setLinterna("no");
+    }
   };
 
   const abrirCambiarFiesta = () => {
@@ -856,6 +891,19 @@ export function QRScanner() {
         ) : null}
         <div className={camError ? "hidden" : "relative flex w-full flex-1 flex-col"}>
           <div id={SCANNER_ID} className="w-full flex-1 [&_video]:!w-full [&_video]:object-cover" />
+          {linterna !== "no" && (
+            <button
+              type="button"
+              onClick={cambiarLinterna}
+              aria-pressed={linterna === "prendida"}
+              className={`absolute right-3 top-3 inline-flex h-12 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ${
+                linterna === "prendida" ? "bg-amber-300 text-[#1a1206]" : "bg-black/70 text-white"
+              }`}
+            >
+              <IconRayo size={16} />
+              {linterna === "prendida" ? "Apagar luz" : "Linterna"}
+            </button>
+          )}
           {verificando && (
             <div className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-black/80 px-4 py-2 text-sm font-semibold">
               Verificando…
