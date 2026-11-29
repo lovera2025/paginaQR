@@ -35,6 +35,10 @@
   - Tests: `tests/pin-puerta.test.ts`. `npm test` 170/170, lint, tipos y build OK. Probado en el navegador con base en memoria: `/puerta` → PIN de puerta → "¿Qué fiesta…?" → tarjeta grande → Cambiar (ACTUAL y volver) → `/staff` va directo al scanner; Seguridad → Puerta → cambiar solo el PIN: el organizador sigue adentro, el PIN viejo de puerta da 401 y el nuevo entra.
 - Probado en el navegador con base en memoria a 375 px: compra → pago simulado → QR; selector de dos fiestas; HOY; búsqueda por DNI y por nombre sin tildes; Marcar ingreso (verde 2 s, contador); "Sin señal"; respuesta perdida → verde; con **PIN de puerta**: panel, compras, pagos, Excel y cambiar PIN → "No autorizado", solo ve Scanner. **La cámara no se pudo probar** (el navegador integrado no tiene).
 
+### Datos cambiados en la base real (29 nov, pedido del jefe)
+- **Anticipada ($10.000) se corta por semana, el lunes a las 23:59 de la semana de cada fiesta**, y a esa misma hora abre sola la General: Pinaroli, La Rotonda y Güemes → lun 30/11; Gregoria Morales y Buena Vista → lun 7/12; Torrent, Sagrado Corazón y Puerto Viejo → lun 14/12; Mariano Loza → lun 21/12. La General se sigue vendiendo hasta las 00:00 del día de la fiesta (sin cambios).
+- **General a $15.000** en las 9 fiestas (antes $18.000; no había ninguna vendida). Se ve en la web recién cuando abre.
+
 ### Aprendido
 - `supabase-js` (postgrest) **reintenta solo** los GET ante 503/520 (1 s, 2 s, 4 s): en tests usar 500 para simular fallas.
 - En Node 20 (la PC) `supabase-js` pide `WebSocket` al crearse: en tests se simula; Vercel usa Node 24.
