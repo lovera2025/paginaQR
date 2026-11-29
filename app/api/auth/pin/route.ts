@@ -28,7 +28,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Ingresá el PIN" }, { status: 400 });
   }
 
-  const pins = await getAppPins();
+  let pins;
+  try {
+    pins = await getAppPins();
+  } catch {
+    return NextResponse.json({ error: "Sin conexión. Probá de nuevo en unos segundos." }, { status: 503 });
+  }
   // En producción un PIN débil (1234 o menos de 6 caracteres, ej. el de prueba que queda si no se
   // configuró ninguno) nunca abre sesión: cualquiera lo adivinaría.
   const prod = getAppMode() === "production";

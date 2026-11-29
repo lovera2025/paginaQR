@@ -261,6 +261,7 @@ export function QRScanner() {
               window.location.href = "/staff?next=/scanner&expirado=1";
               return;
             }
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data: VerifyResult = await res.json();
             if (!mounted) return;
             beep(data.status === "valido");

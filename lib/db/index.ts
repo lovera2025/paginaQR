@@ -259,8 +259,8 @@ export async function releaseEmailSend(ordenId: string) {
 
 // ─── Puerta ──────────────────────────────────────────────────────────────
 
-export async function verifyTicket(ticketId: string, eventoId?: string) {
-  return sb() ? supabase.verifyTicket(ticketId, eventoId) : mock.verifyTicket(ticketId, eventoId);
+export async function verifyTicket(ticketId: string, eventoId?: string, opciones: { manual?: boolean } = {}) {
+  return sb() ? supabase.verifyTicket(ticketId, eventoId, opciones) : mock.verifyTicket(ticketId, eventoId, opciones);
 }
 
 export async function cancelTicket(ticketId: string, motivo?: string) {

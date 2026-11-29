@@ -25,6 +25,21 @@ interface MockPinsStore {
 declare global {
   // eslint-disable-next-line no-var
   var __mockPins: MockPinsStore | undefined;
+  // eslint-disable-next-line no-var
+  var __pinsCache: { pins: AppPins; at: number } | undefined;
+  // eslint-disable-next-line no-var
+  var __pinsLeyendo: Promise<AppPins> | undefined;
+}
+
+/** Cada cuánto se vuelven a leer los PIN de la base (el panel y el scanner preguntan seguido). */
+const PINS_CACHE_MS = 60_000;
+
+/** No se pudieron leer los PIN y no hay una lectura anterior: es un corte, no una sesión vencida. */
+export class PinsNoDisponibles extends Error {
+  constructor() {
+    super("No se pudieron leer los PIN de la base");
+    this.name = "PinsNoDisponibles";
+  }
 }
 
 function getMockPinsStore(): MockPinsStore {
@@ -59,24 +74,60 @@ export function isWeakPin(pin: string): boolean {
   return pin === "1234" || pin.length < 6;
 }
 
-async function getAppPinsFromSupabase(): Promise<AppPins | null> {
+/**
+ * PIN de la base, con memoria de 60 s. Si la base falla se usa la última lectura buena: antes
+ * caía a los PIN del env (revisión 0) y eso daba por vencidas todas las sesiones en plena puerta.
+ */
+async function getAppPinsFromSupabase(now = Date.now()): Promise<AppPins | null> {
   const client = createServerClient();
   if (!client) return null;
 
-  const { data, error } = await client
-    .from("app_pins")
-    .select("admin_pin, scanner_pin, pin_revision")
-    .eq("id", "default")
-    .maybeSingle();
+  const cache = global.__pinsCache;
+  if (cache && now - cache.at < PINS_CACHE_MS) return cache.pins;
+  // Vencida: se contesta con la anterior y se actualiza por detrás (la base puede tardar
+  // varios segundos en contestar si está con problemas, y la puerta no espera eso).
+  if (cache) {
+    if (!global.__pinsLeyendo) {
+      global.__pinsLeyendo = leerPinsDeLaBase(client, cache, now).finally(() => {
+        global.__pinsLeyendo = undefined;
+      });
+      global.__pinsLeyendo.catch(() => {});
+    }
+    return cache.pins;
+  }
+  return leerPinsDeLaBase(client, undefined, now);
+}
 
-  if (error || !data) return null;
+async function leerPinsDeLaBase(
+  client: NonNullable<ReturnType<typeof createServerClient>>,
+  cache: { pins: AppPins; at: number } | undefined,
+  now: number
+): Promise<AppPins> {
+  let fila: { admin_pin: string; scanner_pin: string; pin_revision: number } | null = null;
+  let fallo = false;
+  try {
+    const { data, error } = await client
+      .from("app_pins")
+      .select("admin_pin, scanner_pin, pin_revision")
+      .eq("id", "default")
+      .maybeSingle();
+    fallo = Boolean(error);
+    fila = data;
+  } catch {
+    fallo = true;
+  }
 
-  return {
-    adminPin: data.admin_pin,
-    scannerPin: data.scanner_pin,
-    pinRevision: data.pin_revision,
-    storedInDb: true,
-  };
+  if (fallo) {
+    if (cache) return cache.pins;
+    throw new PinsNoDisponibles();
+  }
+
+  // Sin fila todavía (base recién creada): valen los del env.
+  const pins: AppPins = fila
+    ? { adminPin: fila.admin_pin, scannerPin: fila.scanner_pin, pinRevision: fila.pin_revision, storedInDb: true }
+    : getAppPinsFromEnv();
+  global.__pinsCache = { pins, at: now };
+  return pins;
 }
 
 function getAppPinsFromEnv(): AppPins {
@@ -109,6 +160,8 @@ export async function validatePinForRole(
 export async function changeAppPins(
   input: ChangePinsInput
 ): Promise<{ ok: true; pinRevision: number } | { error: string }> {
+  // Se lee de nuevo de la base (no de la memoria) para no pisar un cambio reciente.
+  global.__pinsCache = undefined;
   const current = await getAppPins();
 
   if (input.pinActual !== current.adminPin) {
@@ -147,6 +200,7 @@ export async function changeAppPins(
       if (error) return { error: error.message };
     }
 
+    global.__pinsCache = undefined;
     return { ok: true, pinRevision: nextRevision };
   }
 

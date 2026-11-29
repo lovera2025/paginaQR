@@ -454,16 +454,19 @@ export function releaseEmailSend(ordenId: string) {
 
 // ─── Puerta ──────────────────────────────────────────────────────────────
 
-export function verifyTicket(ticketId: string, eventoId?: string): VerifyResult {
+export function verifyTicket(ticketId: string, eventoId?: string, opciones: { manual?: boolean } = {}): VerifyResult {
+  const ahora = new Date().toISOString();
   const ticket = getTicket(ticketId);
-  if (!ticket) return { status: "invalido", message: "QR no reconocido" };
+  if (!ticket) return { status: "invalido", message: "QR no reconocido", ahora };
 
   const evento = getEventoById(ticket.eventoId);
   const modo = getOrden(ticket.ordenId)?.modoPago;
   const extra = {
     eventoNombre: evento?.nombre,
     eventoFecha: evento?.fecha,
+    eventoLugar: evento?.lugar,
     prueba: modo === "simulado" || modo === "sandbox",
+    ahora,
   };
 
   if (eventoId && ticket.eventoId !== eventoId) {
@@ -482,10 +485,10 @@ export function verifyTicket(ticketId: string, eventoId?: string): VerifyResult 
   }
 
   ticket.usado = true;
-  ticket.usadoAt = new Date().toISOString();
+  ticket.usadoAt = ahora;
   logActivity(
     "ingreso",
-    `Ingreso ${evento?.slug ?? ""}: ${ticket.compradorNombre} · ${ticket.tipoNombre} (${ticket.numeroEntrada}/${ticket.totalEntradas})`
+    `${opciones.manual ? "Ingreso manual" : "Ingreso"} ${evento?.slug ?? ""}: ${ticket.compradorNombre} · ${ticket.tipoNombre} (${ticket.numeroEntrada}/${ticket.totalEntradas})`
   );
   return { status: "valido", ticket, ...extra, message: "Entrada válida · bienvenido/a" };
 }

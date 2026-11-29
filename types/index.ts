@@ -217,9 +217,27 @@ export interface VerifyResult {
   /** Nombre de la fiesta del ticket (útil en "otro_evento"). */
   eventoNombre?: string;
   eventoFecha?: string;
+  /** Predio de la fiesta del ticket (para distinguir dos fiestas del mismo día). */
+  eventoLugar?: string;
   message: string;
   /** La entrada viene de una compra de prueba o simulada. */
   prueba?: boolean;
+  /** Hora del servidor al verificar: con ella el scanner calcula "hace X min" sin depender del reloj del celular. */
+  ahora?: string;
+}
+
+/** Una entrada en la búsqueda por DNI o nombre de la puerta. */
+export interface EntradaPuerta {
+  id: string;
+  compradorNombre: string;
+  compradorDni: string | null;
+  tipoNombre: string;
+  estilo: EntradaEstilo;
+  numeroEntrada: number;
+  totalEntradas: number;
+  usado: boolean;
+  usadoAt: string | null;
+  cancelado: boolean;
 }
 
 export interface NuevoEventoInput {

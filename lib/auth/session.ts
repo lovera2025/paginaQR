@@ -10,6 +10,12 @@ export interface AuthSession {
 }
 
 export const SESSION_MS = 12 * 60 * 60 * 1000;
+/** Con menos que esto por delante, la sesión se renueva sola mientras el panel o el scanner estén abiertos. */
+export const RENOVAR_SI_QUEDAN_MS = 8 * 60 * 60 * 1000;
+
+export function debeRenovarse(session: AuthSession, now = Date.now()): boolean {
+  return session.exp - now < RENOVAR_SI_QUEDAN_MS;
+}
 
 declare global {
   // eslint-disable-next-line no-var
