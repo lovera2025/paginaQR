@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { MARCA_ISOTIPO } from "@/components/publico/Marca";
+import { IconCheck, IconCopiar, IconWhatsapp } from "@/components/publico/iconos";
 
 const VACIO = { pinActual: "", pinNuevo: "", pinConfirm: "" };
+const SALTO = String.fromCharCode(10);
 
 /**
  * Seguridad → Puerta: un solo link para el scanner (se manda una vez, sirve para todas las fiestas)
@@ -24,14 +27,16 @@ export function PuertaSeguridad() {
     setLink(`${base}/puerta`);
   }, []);
 
-  // En pantalla, sin "https://": junioreventos.vercel.app/puerta
-  const linkVisible = link.replace(/^https?:\/\//, "");
-
-  const mensaje =
-    `Scanner de la puerta de Junior Eventos: ${link}\n\n` +
-    `1. Abrilo en tu celular e instalá la app: en Android, menú ⋮ → "Instalar app"; en iPhone (Safari), Compartir → "Agregar a inicio".\n` +
-    `2. Entrá con el PIN de puerta que te pasé.\n` +
-    `3. Cada noche elegí la fiesta y fijate que arriba diga HOY con el nombre de la fiesta.`;
+  // Mensaje para WhatsApp (los *asteriscos* salen en negrita).
+  const mensaje = [
+    "*Junior Eventos · Scanner de la puerta*",
+    "",
+    `Tocá este link: ${link}`,
+    "",
+    '1. Instalá la app: en Android, menú ⋮ → "Instalar app"; en iPhone (Safari), Compartir → "Agregar a inicio".',
+    "2. Entrá con el PIN de puerta que te pasé.",
+    "3. Cada noche elegí la fiesta y fijate que arriba diga HOY con el nombre de la fiesta.",
+  ].join(SALTO);
 
   async function copiar() {
     try {
@@ -74,27 +79,39 @@ export function PuertaSeguridad() {
 
   return (
     <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
-      <h2 className="mb-2 text-base font-bold">Puerta</h2>
-      <p className="mb-4 text-sm text-white/60">
-        Mandale este link una sola vez a quien escanea: sirve para todas las fiestas. Cada noche elige la fiesta en el scanner.
+      <div className="mb-4 flex items-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={MARCA_ISOTIPO} alt="" className="h-11 w-11 shrink-0 rounded-xl" />
+        <div>
+          <h2 className="font-display text-lg font-black leading-tight">Scanner de la puerta</h2>
+          <p className="text-xs font-semibold tracking-[0.12em] text-oro">JUNIOR EVENTOS</p>
+        </div>
+      </div>
+      <p className="mb-5 text-sm leading-relaxed text-white/65">
+        Pasáselo una sola vez a quien escanea: sirve para todas las fiestas. Cada noche elige la fiesta en el scanner.
       </p>
-      <div className="mb-3 break-all rounded-xl border border-white/10 bg-black/40 px-4 py-3 text-sm text-white/85">{linkVisible || "…"}</div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+
+      <div className="flex flex-col gap-2.5">
+        <button
+          type="button"
+          onClick={copiar}
+          disabled={!link}
+          className="btn-oro inline-flex h-12 items-center justify-center gap-2 text-[15px]"
+        >
+          {copiado ? <IconCheck size={18} /> : <IconCopiar size={18} />}
+          {copiado ? "¡Link copiado!" : "Copiar link de la puerta"}
+        </button>
         <a
-          href={`https://wa.me/?text=${encodeURIComponent(mensaje)}`}
+          href={link ? `https://wa.me/?text=${encodeURIComponent(mensaje)}` : undefined}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex h-11 items-center justify-center rounded-xl bg-[#25d366] text-sm font-semibold text-[#04342c]"
+          className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-[#25d366]/60 text-[15px] font-semibold text-[#4ade80] hover:bg-[#25d366]/10"
         >
-          Mandar por WhatsApp
+          <IconWhatsapp size={18} />
+          Enviar por WhatsApp
         </a>
-        <button type="button" onClick={copiar} className="h-11 rounded-xl border border-white/15 text-sm font-semibold">
-          {copiado ? "¡Copiado!" : "Copiar link"}
-        </button>
       </div>
-      <p className="mt-3 text-xs text-amber-300">
-        El PIN de puerta no va en el link: decíselo en persona o en otro mensaje.
-      </p>
+      <p className="mt-4 text-center text-xs text-white/45">El PIN de puerta va aparte: decíselo en persona o en otro mensaje.</p>
 
       <div className="mt-6 border-t border-white/10 pt-5">
         <button
