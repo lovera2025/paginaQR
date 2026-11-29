@@ -25,6 +25,12 @@
   - **Buscar por DNI o nombre** (`GET /api/puerta/buscar`): DNI exacto (6+ números) o nombre sin tildes (3+ letras, todas las palabras); solo entradas **pagadas de esa fiesta**; nada de montos; "Marcar ingreso" usa la misma verificación.
 - QR del comprador con margen blanco 2 y aviso "brillo al máximo".
 - Tests: `tests/puerta.test.ts` (casos de la puerta, base simulada, PIN, sesión) y `tests/puerta-scanner.test.ts` (fiesta de hoy, días seguidos, dos el mismo día, búsqueda). `npm test` 167/167, lint, tipos y build OK.
+- **Segunda tanda (pedido del usuario: "que el scanner me deje elegir la fiesta", "un solo link", "cambiar solo el PIN de puerta")**, commit `e89dd15`:
+  - Scanner: si la fiesta guardada en el celular no es de hoy, **pregunta "¿Qué fiesta vas a escanear?"** (hoy arriba en dorado, próximas, ya pasaron). Arriba, tarjeta grande **"Estás escaneando"** con flyer, nombre, HOY/NO ES HOY, hora y predio, y botón **Cambiar** (el contador de ingresos vuelve a 0 por fiesta). `elegirFiesta` ahora devuelve la guardada de hoy o `null` (preguntar).
+  - **Un solo link para la puerta: `/puerta`** (abre el scanner; sin sesión pide el PIN). Está en **Panel → Seguridad → Puerta** con "Mandar por WhatsApp" (mensaje con cómo instalar la app y "cada noche elegí la fiesta") y "Copiar link". El PIN nunca va en el link. Con PIN de puerta, `/staff` entra directo al scanner (la app instalada abre en `/staff`); la flecha del scanner lleva a `/staff?menu=1` para poder cerrar sesión.
+  - **Sesión de puerta de 30 días** (se renueva sola cada 4 h de uso); organizador 12 h.
+  - **Cambiar solo el PIN de puerta** (Seguridad → Puerta): pide el PIN de organizador; columna nueva `app_pins.scanner_revision` (`supabase/migrations/2026_12_pin_puerta.sql`, **falta aplicarla en la base real antes de publicar**). La sesión de puerta se compara con `scanner_revision` y la del organizador con `pin_revision`: cambiar solo el de puerta cierra los celulares de la puerta y el organizador sigue. "Cambiar los dos PIN" sube las dos. La lectura usa `select("*")` y `scanner_revision ?? pin_revision` (anda aunque falte la columna).
+  - Tests: `tests/pin-puerta.test.ts`. `npm test` 170/170, lint, tipos y build OK. Probado en el navegador con base en memoria: `/puerta` → PIN de puerta → "¿Qué fiesta…?" → tarjeta grande → Cambiar (ACTUAL y volver) → `/staff` va directo al scanner; Seguridad → Puerta → cambiar solo el PIN: el organizador sigue adentro, el PIN viejo de puerta da 401 y el nuevo entra.
 - Probado en el navegador con base en memoria a 375 px: compra → pago simulado → QR; selector de dos fiestas; HOY; búsqueda por DNI y por nombre sin tildes; Marcar ingreso (verde 2 s, contador); "Sin señal"; respuesta perdida → verde; con **PIN de puerta**: panel, compras, pagos, Excel y cambiar PIN → "No autorizado", solo ve Scanner. **La cámara no se pudo probar** (el navegador integrado no tiene).
 
 ### Aprendido
@@ -36,10 +42,12 @@
 ### Cómo se usa (para el jefe y la puerta)
 - **App "JE Staff"**: junioreventos.vercel.app/staff → Android: menú ⋮ → "Instalar app"; iPhone (Safari): Compartir → "Agregar a inicio".
 - **PIN de puerta** = solo scanner (+ búsqueda por DNI de esa fiesta). **PIN del organizador** = panel + scanner: no darlo en la puerta.
-- **Cambiar PINs**: Panel → Seguridad → Cambiar PINs (6+ números, distintos). Cierra la sesión en **todos** los celulares (también el del jefe): no hacerlo en plena fiesta.
+- **Link de la puerta**: Panel → Seguridad → Puerta → "Mandar por WhatsApp" (una sola vez; sirve para todas las fiestas). El PIN de puerta se dice aparte. Queda adentro 30 días.
+- **Cambiar solo el PIN de puerta**: Panel → Seguridad → Puerta → "Cambiar solo el PIN de puerta". Cierra los celulares de la puerta (el organizador sigue): avisarles el PIN nuevo a mano.
+- **Cambiar los dos PIN**: Seguridad → "Cambiar los dos PIN". Cierra la sesión en **todos** los celulares: no hacerlo en plena fiesta.
 
 ### Qué falta
-1. **Publicar** (push → PR → merge a `main`): commits `cef8b70` (servidor) y `f2b094f` (scanner). Después confirmar región `gru1` en Vercel y medir `/api/eventos` (antes 1,1 s).
+1. **Publicar todo junto (el usuario lo pidió así)**: aplicar `2026_12_pin_puerta.sql` en la base real → push → PR → merge a `main` (commits `cef8b70`, `f2b094f`, `e89dd15` y docs). Después confirmar región `gru1` en Vercel, medir `/api/eventos` (antes 1,1 s) y probar `/puerta` en la dirección pública.
 2. **Prueba con la cámara en celulares reales (usuario)**, sin cambiar nada: instalar JE Staff en un Android y un iPhone, entrar con el PIN de puerta, elegir Pinaroli, escanear la entrada de prueba del jefe que **ya está usada** (tiene que dar amarillo con "hace X días") y un QR cualquiera (gris); probar "Buscar por DNI" sin marcar; apagar y prender la pantalla (la cámara tiene que volver sola). En iPhone ver si pide permiso de cámara cada vez que se abre la app instalada.
 3. Decidir qué hacer con la **entrada de Pinaroli marcada como usada** (compra real de MP del 10 nov, Anticipada, escaneada en la prueba del lanzamiento): si es de alguien que va a ir, en la puerta le daría "Ya ingresó".
 4. Lo pendiente de la sesión 18 nov (transferencia real chica del jefe, WhatsApp de contacto, plan de Vercel).
