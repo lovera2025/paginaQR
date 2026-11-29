@@ -197,6 +197,42 @@ describe("puerta con la base (simulada)", () => {
     await expect(verifyTicket(TICKET_ID, FIESTA)).rejects.toThrow();
   });
 
+  it("búsqueda por DNI y por nombre (sin tildes) contra la base, y un corte es error", async () => {
+    let falla = false;
+    supabaseFalso((m, url) => {
+      const p = url.pathname;
+      if (p.endsWith("/ordenes")) {
+        if (falla) return { status: 500, body: { message: "timeout" } };
+        expect(url.searchParams.get("evento_id")).toBe(`eq.${FIESTA}`);
+        expect(url.searchParams.get("estado")).toBe("eq.aprobado");
+        const dni = url.searchParams.get("comprador_dni");
+        const filas = [
+          { id: "o-1", comprador_nombre: "Lucía Fernández", comprador_dni: "40123456" },
+          { id: "o-2", comprador_nombre: "Juan Pérez", comprador_dni: null },
+        ];
+        return { body: dni ? filas.filter((o) => `eq.${o.comprador_dni}` === dni) : filas };
+      }
+      if (p.endsWith("/tickets")) {
+        const ids = url.searchParams.get("orden_id") ?? "";
+        const filas = [
+          fila({ id: "t-1", orden_id: "o-1", comprador_nombre: "Lucía Fernández", numero_entrada: 2, usado: false, usado_at: null }),
+          fila({ id: "t-2", orden_id: "o-1", comprador_nombre: "Lucía Fernández", numero_entrada: 1 }),
+          fila({ id: "t-3", orden_id: "o-2", comprador_nombre: "Juan Pérez", numero_entrada: 1, total_entradas: 1 }),
+        ];
+        return { body: filas.filter((t) => ids.includes(t.orden_id)) };
+      }
+    });
+    const { buscarEntradasPuerta } = await import("@/lib/db");
+    const porDni = await buscarEntradasPuerta(FIESTA, "40.123.456");
+    expect(porDni.map((e) => [e.numeroEntrada, e.usado, e.compradorDni])).toEqual([
+      [1, true, "40123456"],
+      [2, false, "40123456"],
+    ]);
+    expect((await buscarEntradasPuerta(FIESTA, "perez juan")).map((e) => e.id)).toEqual(["t-3"]);
+    falla = true;
+    await expect(buscarEntradasPuerta(FIESTA, "lucia")).rejects.toThrow();
+  });
+
   it("los PIN se recuerdan: un corte de la base no da por vencidas las sesiones", async () => {
     let falla = false;
     const f = supabaseFalso((m, url) => {

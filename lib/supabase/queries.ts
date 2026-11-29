@@ -28,12 +28,14 @@ import {
   type TicketConteo,
 } from "@/lib/entradas/tipos";
 import { SEED_BRANDING } from "@/lib/mock/seed";
+import { coincideBusqueda, criterioBusqueda, MAX_RESULTADOS_PUERTA } from "@/lib/puerta";
 import type { OrdenRow, TicketRow } from "./types";
 import { traerTodo } from "./paginar";
 import type {
   ActivityLog,
   AdminStats,
   Branding,
+  EntradaPuerta,
   Evento,
   EventoCatalogo,
   HistorialItem,
@@ -685,6 +687,61 @@ export async function verifyTicket(
     message: mensajeVerificacion(r.status, ticket),
     ahora: r.ahora,
   };
+}
+
+/**
+ * Puerta: entradas pagadas de esa fiesta por DNI (exacto) o nombre (sin tildes, todas las palabras).
+ * Trae las compras aprobadas de la fiesta (son cientos, no miles) y filtra acá para ignorar tildes.
+ */
+export async function buscarEntradasPuerta(eventoId: string, q: string): Promise<EntradaPuerta[]> {
+  const c = criterioBusqueda(q);
+  if (!c) return [];
+
+  let ordenes: { id: string; comprador_nombre: string; comprador_dni: string | null }[];
+  if (c.tipo === "dni") {
+    const { data, error } = await db()
+      .from("ordenes")
+      .select("id, comprador_nombre, comprador_dni")
+      .eq("evento_id", eventoId)
+      .eq("estado", "aprobado")
+      .eq("comprador_dni", c.dni)
+      .limit(MAX_RESULTADOS_PUERTA);
+    if (error) throw new Error(`No se pudo buscar: ${error.message}`);
+    ordenes = data ?? [];
+  } else {
+    const todas = await traerTodo<{ id: string; comprador_nombre: string; comprador_dni: string | null }>((desde, hasta) =>
+      db()
+        .from("ordenes")
+        .select("id, comprador_nombre, comprador_dni")
+        .eq("evento_id", eventoId)
+        .eq("estado", "aprobado")
+        .order("id")
+        .range(desde, hasta)
+    );
+    ordenes = todas.filter((o) => coincideBusqueda({ compradorNombre: o.comprador_nombre, compradorDni: o.comprador_dni }, c));
+  }
+  if (ordenes.length === 0) return [];
+
+  const dniDe = new Map(ordenes.map((o) => [o.id, o.comprador_dni ?? null]));
+  const ids = Array.from(dniDe.keys()).slice(0, 100);
+  const { data: filas, error } = await db().from("tickets").select("*").in("orden_id", ids);
+  if (error) throw new Error(`No se pudo buscar: ${error.message}`);
+  return ((filas ?? []) as TicketRow[])
+    .map(mapTicket)
+    .sort((a, b) => a.compradorNombre.localeCompare(b.compradorNombre) || a.numeroEntrada - b.numeroEntrada)
+    .slice(0, MAX_RESULTADOS_PUERTA)
+    .map((t) => ({
+      id: t.id,
+      compradorNombre: t.compradorNombre,
+      compradorDni: dniDe.get(t.ordenId) ?? null,
+      tipoNombre: t.tipoNombre,
+      estilo: t.estilo,
+      numeroEntrada: t.numeroEntrada,
+      totalEntradas: t.totalEntradas,
+      usado: t.usado,
+      usadoAt: t.usadoAt,
+      cancelado: t.cancelado,
+    }));
 }
 
 /** Camino anterior (varias consultas), solo mientras la función SQL no esté instalada. */

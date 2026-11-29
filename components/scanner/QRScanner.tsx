@@ -2,15 +2,39 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Html5Qrcode } from "html5-qrcode";
+import { Html5Qrcode, Html5QrcodeScannerState, Html5QrcodeSupportedFormats } from "html5-qrcode";
 import { motion } from "framer-motion";
 import { getEstiloEntrada } from "@/lib/entradas/estilos";
 import { diaCorto, horaCorta } from "@/lib/utils";
-import { IconAtras, IconCheck, IconCorona, IconCruz, IconReloj } from "@/components/publico/iconos";
-import type { Evento, VerifyResult, VerifyStatus } from "@/types";
+import {
+  codigoDelQr,
+  criterioBusqueda,
+  elegirFiesta,
+  esDeHoy,
+  esMarcaDeEsteIntento,
+  haceCuanto,
+  ordenarParaSelector,
+  yaPaso,
+} from "@/lib/puerta";
+import {
+  IconAtras,
+  IconCheck,
+  IconCorona,
+  IconCruz,
+  IconLupa,
+  IconReloj,
+  IconSinSenal,
+} from "@/components/publico/iconos";
+import type { EntradaPuerta, Evento, VerifyResult, VerifyStatus } from "@/types";
 
 const SCANNER_ID = "qr-reader";
 const LS_KEY = "scanner.eventoId";
+/** Tiempo máximo por intento de verificación (con buena señal tarda menos de medio segundo). */
+const ESPERA_MAX_MS = 5000;
+/** El mismo QR frente a la cámara no se vuelve a leer durante este tiempo (evita el falso "Ya ingresó"). */
+const MISMO_QR_MS = 6000;
+/** La pantalla verde vuelve sola a la cámara a los 2 s (se puede tocar para seguir antes). */
+const AUTO_VERDE_S = 2;
 
 const PANTALLAS: Record<VerifyStatus, { fondo: string; titulo: string; boton: string }> = {
   valido: { fondo: "linear-gradient(180deg,#0b3b1f 0%,#15803d 100%)", titulo: "¡Entrada válida!", boton: "#0b3b1f" },
@@ -20,21 +44,23 @@ const PANTALLAS: Record<VerifyStatus, { fondo: string; titulo: string; boton: st
   invalido: { fondo: "linear-gradient(180deg,#1f2937 0%,#4b5563 100%)", titulo: "QR no reconocido", boton: "#1f2937" },
 };
 
-/** Sonido corto: agudo si está ok, grave si hay problema. */
-function beep(ok: boolean) {
+type WakeLockNav = Navigator & { wakeLock?: { request(tipo: "screen"): Promise<{ release(): Promise<void> }> } };
+
+/** Sonido corto (agudo si está ok, grave si hay problema) con un solo audio, activado en el primer toque (iPhone). */
+function beep(ctx: AudioContext | null, ok: boolean) {
   try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new Ctx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = ok ? "sine" : "square";
-    osc.frequency.value = ok ? 1046 : 196;
-    gain.gain.setValueAtTime(0.18, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (ok ? 0.18 : 0.45));
-    osc.connect(gain).connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + (ok ? 0.2 : 0.5));
-    setTimeout(() => ctx.close(), 700);
+    if (ctx) {
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = ok ? "sine" : "square";
+      osc.frequency.value = ok ? 1046 : 196;
+      gain.gain.setValueAtTime(0.18, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (ok ? 0.18 : 0.45));
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + (ok ? 0.2 : 0.5));
+    }
   } catch {
     /* sin audio */
   }
@@ -61,19 +87,18 @@ function Resultado({
   result,
   evento,
   onNext,
-  auto,
 }: {
   result: VerifyResult;
   evento: Evento | null;
   onNext: () => void;
-  auto: boolean;
 }) {
-  const p = PANTALLAS[result.status];
+  const p = PANTALLAS[result.status] ?? PANTALLAS.invalido;
   const t = result.ticket;
+  const auto = result.status === "valido";
   const est = t
     ? getEstiloEntrada({ estilo: t.estilo, nombre: t.tipoNombre, colorEvento: evento?.colorPrimario, fondoEvento: evento?.colorSecundario })
     : null;
-  const [restante, setRestante] = useState(auto ? 4 : 0);
+  const [restante, setRestante] = useState(auto ? AUTO_VERDE_S : 0);
 
   useEffect(() => {
     if (!auto) return;
@@ -89,13 +114,15 @@ function Resultado({
     <motion.section
       initial={{ opacity: 0, scale: 0.97 }}
       animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.12 }}
       className="flex min-h-[100dvh] flex-col text-white"
       style={{ background: p.fondo }}
       aria-live="assertive"
+      onClick={auto ? onNext : undefined}
     >
       <div className="flex items-center justify-between px-4 pt-4 text-[11px] font-semibold tracking-[0.1em] text-white/80">
         <span>SCANNER</span>
-        {evento && <span className="rounded-full bg-black/30 px-2.5 py-1">{diaCorto(evento.fecha)}</span>}
+        {evento && <span className="max-w-[70%] truncate rounded-full bg-black/30 px-2.5 py-1">{diaCorto(evento.fecha)} · {evento.nombre}</span>}
       </div>
       <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
         {result.prueba && (
@@ -109,7 +136,10 @@ function Resultado({
         </h1>
 
         {result.status === "usada" && t?.usadoAt && (
-          <p className="font-display text-4xl font-extrabold">{horaCorta(t.usadoAt)} hs</p>
+          <>
+            <p className="font-display text-4xl font-extrabold">{horaCorta(t.usadoAt)} hs</p>
+            {result.ahora && <p className="-mt-1 text-lg font-bold text-white/90">{haceCuanto(t.usadoAt, result.ahora)}</p>}
+          </>
         )}
         {t && <p className="font-display text-xl font-bold">{t.compradorNombre}</p>}
 
@@ -140,7 +170,12 @@ function Resultado({
         {result.status === "otro_evento" && (
           <p className="max-w-xs text-base font-semibold">
             {result.eventoNombre}
-            {result.eventoFecha && <span className="block text-sm font-normal text-white/85">{diaCorto(result.eventoFecha)}</span>}
+            {result.eventoFecha && (
+              <span className="block text-sm font-normal text-white/90">
+                {diaCorto(result.eventoFecha)}
+                {result.eventoLugar ? ` · ${result.eventoLugar}` : ""}
+              </span>
+            )}
           </p>
         )}
         <p className="max-w-xs text-[13px] leading-snug text-white/85">
@@ -149,15 +184,18 @@ function Resultado({
             : result.status === "cancelada"
               ? `No habilita el ingreso.${t?.motivoCancelacion ? ` Motivo: ${t.motivoCancelacion.replace(/^Anulación:\s*/, "")}.` : ""}`
               : result.status === "otro_evento"
-                ? "No se marcó como usada. Verificá la fecha con la persona."
+                ? "No se marcó como usada: le sirve el día de su fiesta."
                 : result.status === "invalido"
-                  ? "No pertenece a ninguna compra. Pedí el mail de confirmación o buscá el nombre en el panel."
+                  ? "No es de ninguna entrada. Pedí que muestre la entrada desde la web o buscalo por DNI."
                   : ""}
         </p>
       </div>
       <button
         type="button"
-        onClick={onNext}
+        onClick={(e) => {
+          e.stopPropagation();
+          onNext();
+        }}
         className="mx-4 mb-6 h-14 rounded-full bg-white font-display text-base font-extrabold"
         style={{ color: p.boton }}
       >
@@ -167,41 +205,254 @@ function Resultado({
   );
 }
 
+function SinSenal({ onNext }: { onNext: () => void }) {
+  return (
+    <section className="flex min-h-[100dvh] flex-col bg-[#374151] text-white" aria-live="assertive">
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+        <span className="flex h-24 w-24 items-center justify-center rounded-full border-[3px] border-white/60 bg-white/15">
+          <IconSinSenal size={48} />
+        </span>
+        <h1 className="mt-2 font-display text-[30px] font-black leading-tight">Sin señal</h1>
+        <p className="max-w-xs text-base font-semibold">No se pudo verificar. La entrada NO se marcó.</p>
+        <p className="max-w-xs text-[13px] text-white/80">Volvé a escanear el mismo QR. Si sigue sin señal, probá con WiFi o datos.</p>
+      </div>
+      <button type="button" onClick={onNext} className="mx-4 mb-6 h-14 rounded-full bg-white font-display text-base font-extrabold text-[#1f2937]">
+        Volver a escanear
+      </button>
+    </section>
+  );
+}
+
+function ElegirFiesta({ opciones, onElegir }: { opciones: Evento[]; onElegir: (id: string) => void }) {
+  return (
+    <section className="flex min-h-[100dvh] flex-col gap-4 bg-noche px-5 py-8 text-white">
+      <span className="text-[11px] font-semibold tracking-[0.18em] text-oro">HOY HAY {opciones.length} FIESTAS</span>
+      <h1 className="font-display text-2xl font-black">¿En qué fiesta estás?</h1>
+      <p className="-mt-2 text-sm text-white/60">Elegí la de esta puerta. Las entradas de la otra van a dar “Es de otra fiesta”.</p>
+      {opciones.map((e) => (
+        <button
+          key={e.id}
+          type="button"
+          onClick={() => onElegir(e.id)}
+          className="rounded-2xl border border-oro/70 px-4 py-4 text-left active:bg-white/5"
+        >
+          <span className="block font-display text-lg font-bold">{e.nombre}</span>
+          <span className="block text-sm text-white/70">
+            {e.lugar || "Sin predio cargado"} · {horaCorta(e.fecha)} hs
+          </span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+function BuscarEntrada({
+  evento,
+  onCerrar,
+  onMarcar,
+}: {
+  evento: Evento;
+  onCerrar: () => void;
+  onMarcar: (ticketId: string) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [entradas, setEntradas] = useState<EntradaPuerta[] | null>(null);
+  const [ahora, setAhora] = useState<string>(new Date().toISOString());
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState("");
+  const pedido = useRef(0);
+
+  const buscar = useCallback(
+    async (texto: string) => {
+      if (!criterioBusqueda(texto)) {
+        setEntradas(null);
+        setError("");
+        return;
+      }
+      const n = ++pedido.current;
+      setCargando(true);
+      setError("");
+      const ctrl = new AbortController();
+      const corte = setTimeout(() => ctrl.abort(), 8000);
+      try {
+        const res = await fetch(`/api/puerta/buscar?eventoId=${encodeURIComponent(evento.id)}&q=${encodeURIComponent(texto)}`, {
+          cache: "no-store",
+          signal: ctrl.signal,
+        });
+        if (res.status === 401) {
+          window.location.href = "/staff?next=/scanner&expirado=1";
+          return;
+        }
+        const d = await res.json().catch(() => ({}));
+        if (n !== pedido.current) return;
+        if (!res.ok) {
+          setError(res.status === 503 ? "Sin señal. Probá de nuevo." : d.error ?? "No se pudo buscar.");
+          return;
+        }
+        setEntradas(d.entradas ?? []);
+        if (d.ahora) setAhora(d.ahora);
+      } catch {
+        if (n === pedido.current) setError("Sin señal. Probá de nuevo.");
+      } finally {
+        clearTimeout(corte);
+        if (n === pedido.current) setCargando(false);
+      }
+    },
+    [evento.id]
+  );
+
+  useEffect(() => {
+    const id = setTimeout(() => buscar(q), 450);
+    return () => clearTimeout(id);
+  }, [q, buscar]);
+
+  return (
+    <section className="flex min-h-[100dvh] flex-col bg-noche text-white">
+      <header className="flex items-center gap-3 border-b border-white/10 px-3 py-3">
+        <button type="button" onClick={onCerrar} aria-label="Volver al scanner" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15">
+          <IconAtras size={18} />
+        </button>
+        <div className="min-w-0">
+          <span className="block text-[10px] font-semibold tracking-[0.18em] text-white/50">BUSCAR EN</span>
+          <span className="block truncate font-display text-[15px] font-bold">{evento.nombre}</span>
+        </div>
+      </header>
+      <form
+        className="flex gap-2 px-4 pt-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          buscar(q);
+        }}
+      >
+        <input
+          autoFocus
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="DNI o nombre"
+          aria-label="DNI o nombre"
+          autoComplete="off"
+          className="h-12 min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-4 text-base text-white outline-none placeholder:text-white/40 focus:border-oro"
+        />
+        <button type="submit" className="btn-oro h-12 px-4 text-sm">
+          Buscar
+        </button>
+      </form>
+      <p className="px-4 pt-2 text-xs text-white/50">DNI con 6 números o más, o al menos 3 letras del nombre. Solo entradas pagadas de esta fiesta.</p>
+
+      <div className="flex flex-1 flex-col gap-2 px-4 py-4">
+        {cargando && <p className="text-sm text-white/60">Buscando…</p>}
+        {error && <p className="text-sm text-red-300">{error}</p>}
+        {!cargando && !error && entradas && entradas.length === 0 && (
+          <p className="text-sm text-amber-300">No hay entradas pagadas de esta fiesta con ese DNI o nombre.</p>
+        )}
+        {entradas?.map((e) => (
+          <div key={e.id} className="rounded-xl border border-white/10 px-3 py-3">
+            <p className="font-display text-[15px] font-bold">{e.compradorNombre}</p>
+            <p className="text-xs text-white/60">
+              {e.compradorDni ? `DNI ${e.compradorDni} · ` : ""}
+              {e.tipoNombre} · {e.numeroEntrada} de {e.totalEntradas}
+            </p>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              {e.cancelado ? (
+                <span className="text-sm font-semibold text-red-400">Anulada: no entra</span>
+              ) : e.usado ? (
+                <span className="text-sm font-semibold text-amber-400">
+                  Ingresó {e.usadoAt ? `${horaCorta(e.usadoAt)} · ${haceCuanto(e.usadoAt, ahora)}` : ""}
+                </span>
+              ) : (
+                <>
+                  <span className="text-sm font-semibold text-green-400">Sin usar</span>
+                  <button type="button" onClick={() => onMarcar(e.id)} className="btn-oro h-10 px-4 text-sm">
+                    Marcar ingreso
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** ¿La cámara se cortó (pantalla apagada, cambio de app)? */
+function camaraCortada(): boolean {
+  const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
+  if (!video) return true;
+  const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
+  return !track || track.readyState === "ended";
+}
+
 export function QRScanner() {
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const processing = useRef(false);
-  const [eventos, setEventos] = useState<Evento[] | null>(null);
-  const [eventoId, setEventoId] = useState<string>("");
-  const [result, setResult] = useState<VerifyResult | null>(null);
-  const [error, setError] = useState("");
-  const [ingresos, setIngresos] = useState(0);
+  const ultimoQr = useRef<{ code: string; at: number } | null>(null);
+  const audioRef = useRef<AudioContext | null>(null);
   const eventoIdRef = useRef("");
+  const montado = useRef(true);
+  const [eventos, setEventos] = useState<Evento[] | null>(null);
+  const [cargaSinSenal, setCargaSinSenal] = useState(false);
+  const [eventoId, setEventoId] = useState<string>("");
+  const [preguntar, setPreguntar] = useState<Evento[]>([]);
+  const [result, setResult] = useState<VerifyResult | null>(null);
+  const [sinSenal, setSinSenal] = useState(false);
+  const [verificando, setVerificando] = useState(false);
+  const [buscando, setBuscando] = useState(false);
+  const [camError, setCamError] = useState("");
+  const [ingresos, setIngresos] = useState(0);
+  const [reinicio, setReinicio] = useState(0);
+  const [ahora, setAhora] = useState(() => Date.now());
 
   const evento = eventos?.find((e) => e.id === eventoId) ?? null;
+  const ocupado = Boolean(result) || sinSenal || buscando || preguntar.length > 0;
 
   useEffect(() => {
-    fetch("/api/admin/eventos", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => {
-        const lista = ((d.eventos ?? []) as Evento[]).filter((e) => e.estado !== "finalizado");
-        setEventos(lista);
-        let guardado = "";
-        try {
-          guardado = localStorage.getItem(LS_KEY) ?? "";
-        } catch {
-          /* ignore */
-        }
-        const elegido =
-          lista.find((e) => e.id === guardado)?.id ??
-          // Por defecto, la fiesta de hoy (o la próxima).
-          [...lista]
-            .filter((e) => new Date(e.fecha).getTime() > Date.now() - 12 * 3600 * 1000)
-            .sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime())[0]?.id ??
-          lista[0]?.id ??
-          "";
-        setEventoId(elegido);
-      })
-      .catch(() => setEventos([]));
+    montado.current = true;
+    return () => {
+      montado.current = false;
+    };
+  }, []);
+
+  // Fiestas: si no hay señal se reintenta solo (nunca queda "No hay fiestas" por un corte).
+  useEffect(() => {
+    let activo = true;
+    let espera: ReturnType<typeof setTimeout> | null = null;
+    const cargar = () =>
+      fetch("/api/admin/eventos", { cache: "no-store" })
+        .then(async (r) => {
+          if (r.status === 401) {
+            window.location.href = "/staff?next=/scanner&expirado=1";
+            return null;
+          }
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then((d) => {
+          if (!activo || !d) return;
+          const lista = ((d.eventos ?? []) as Evento[]).filter((e) => e.estado !== "finalizado");
+          let guardado = "";
+          try {
+            guardado = localStorage.getItem(LS_KEY) ?? "";
+          } catch {
+            /* ignore */
+          }
+          const eleccion = elegirFiesta(lista, guardado, Date.now());
+          setCargaSinSenal(false);
+          setEventos(lista);
+          setPreguntar(eleccion.preguntar);
+          setEventoId(eleccion.id);
+        })
+        .catch(() => {
+          if (!activo) return;
+          setCargaSinSenal(true);
+          espera = setTimeout(cargar, 3000);
+        });
+    cargar();
+    return () => {
+      activo = false;
+      if (espera) clearTimeout(espera);
+    };
   }, []);
 
   useEffect(() => {
@@ -213,14 +464,132 @@ export function QRScanner() {
     }
   }, [eventoId]);
 
+  // Reloj para el cartel "HOY / NO ES HOY".
+  useEffect(() => {
+    const id = setInterval(() => setAhora(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Pantalla siempre encendida y, al volver, cámara viva y fiesta de hoy.
+  useEffect(() => {
+    let lock: { release(): Promise<void> } | null = null;
+    const pedirLuz = async () => {
+      try {
+        const wl = (navigator as WakeLockNav).wakeLock;
+        if (wl && document.visibilityState === "visible") lock = await wl.request("screen");
+      } catch {
+        /* sin wake lock (navegador viejo o ahorro de batería) */
+      }
+    };
+    pedirLuz();
+    const alVolver = () => {
+      if (document.visibilityState !== "visible") return;
+      pedirLuz();
+      setAhora(Date.now());
+      const sc = scannerRef.current;
+      if (sc && !processing.current && sc.getState() === Html5QrcodeScannerState.SCANNING && camaraCortada()) {
+        setReinicio((n) => n + 1);
+      }
+    };
+    document.addEventListener("visibilitychange", alVolver);
+    return () => {
+      document.removeEventListener("visibilitychange", alVolver);
+      lock?.release().catch(() => {});
+    };
+  }, []);
+
+  // Si quedó abierta una fiesta que ya pasó (scanner abierto de un día para el otro), elegir de nuevo.
+  useEffect(() => {
+    if (!eventos || !evento || ocupado) return;
+    if (!yaPaso(evento, ahora)) return;
+    const eleccion = elegirFiesta(eventos, "", ahora);
+    if (eleccion.preguntar.length) setPreguntar(eleccion.preguntar);
+    else if (eleccion.id && eleccion.id !== eventoId) setEventoId(eleccion.id);
+  }, [ahora, eventos, evento, eventoId, ocupado]);
+
+  const pausar = useCallback(() => {
+    try {
+      scannerRef.current?.pause(true);
+    } catch {
+      /* no estaba escaneando */
+    }
+  }, []);
+
+  /** Verifica (con tiempo máximo y un reintento) y muestra la pantalla que corresponde. */
+  const verificar = useCallback(
+    async (code: string, manual: boolean) => {
+      const inicio = Date.now();
+      setVerificando(true);
+      const intento = async () => {
+        const ctrl = new AbortController();
+        const corte = setTimeout(() => ctrl.abort(), ESPERA_MAX_MS);
+        try {
+          const res = await fetch(`/api/verificar/${encodeURIComponent(code)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ eventoId: eventoIdRef.current, manual }),
+            cache: "no-store",
+            signal: ctrl.signal,
+          });
+          if (res.status === 401) return "sesion" as const;
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = (await res.json()) as VerifyResult;
+          if (!data?.status) throw new Error("Respuesta vacía");
+          return data;
+        } finally {
+          clearTimeout(corte);
+        }
+      };
+
+      let data: VerifyResult | "sesion" | null = null;
+      let fueReintento = false;
+      try {
+        data = await intento();
+      } catch {
+        fueReintento = true;
+        await new Promise((ok) => setTimeout(ok, 400));
+        try {
+          data = await intento();
+        } catch {
+          data = null;
+        }
+      }
+      if (!montado.current) return;
+      setVerificando(false);
+      if (data === "sesion") {
+        window.location.href = "/staff?next=/scanner&expirado=1";
+        return;
+      }
+      if (!data) {
+        // No se sabe si llegó: se puede volver a escanear el mismo QR enseguida.
+        ultimoQr.current = null;
+        beep(audioRef.current, false);
+        setSinSenal(true);
+        return;
+      }
+      // El primer intento se cortó pero había llegado: la marca es de esta misma persona.
+      if (fueReintento && esMarcaDeEsteIntento(data, Date.now() - inicio)) {
+        data = { ...data, status: "valido", message: "Entrada válida · bienvenido/a" };
+      }
+      beep(audioRef.current, data.status === "valido");
+      if (data.status === "valido") setIngresos((n) => n + 1);
+      setResult(data);
+    },
+    []
+  );
+
+  // Cámara: se prende al tener fiesta y queda prendida debajo de los resultados.
   useEffect(() => {
     if (!eventoId) return;
     let mounted = true;
-    const scanner = new Html5Qrcode(SCANNER_ID);
+    const scanner = new Html5Qrcode(SCANNER_ID, {
+      formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+      useBarCodeDetectorIfSupported: true,
+      verbose: false,
+    });
     scannerRef.current = scanner;
+    setCamError("");
 
-    // stop() tira un error (sin promesa) si la cámara no está andando: pasa si no arrancó
-    // (compu sin cámara, permiso negado) o si todavía estaba arrancando al cambiar de fiesta.
     const apagar = () => {
       try {
         if (scanner.isScanning) {
@@ -242,51 +611,46 @@ export function QRScanner() {
       }
     };
 
+    const alLeer = (texto: string) => {
+      if (processing.current) return;
+      const code = codigoDelQr(texto);
+      const u = ultimoQr.current;
+      if (u && u.code === code && Date.now() - u.at < MISMO_QR_MS) return;
+      processing.current = true;
+      ultimoQr.current = { code, at: Date.now() };
+      pausar();
+      verificar(code, false);
+    };
+
+    const base = {
+      fps: 20,
+      qrbox: (w: number, h: number) => {
+        const lado = Math.max(120, Math.floor(Math.min(w, h) * 0.75));
+        return { width: lado, height: lado };
+      },
+      disableFlip: true,
+    };
+
     let arrancando = true;
     scanner
       .start(
         { facingMode: "environment" },
-        { fps: 12, qrbox: (w, h) => ({ width: Math.min(w, h) * 0.7, height: Math.min(w, h) * 0.7 }) },
-        async (decodedText) => {
-          if (processing.current) return;
-          processing.current = true;
-          try {
-            scanner.pause(true);
-            const res = await fetch(`/api/verificar/${encodeURIComponent(decodedText.trim())}`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ eventoId: eventoIdRef.current }),
-            });
-            if (res.status === 401) {
-              window.location.href = "/staff?next=/scanner&expirado=1";
-              return;
-            }
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data: VerifyResult = await res.json();
-            if (!mounted) return;
-            beep(data.status === "valido");
-            if (data.status === "valido") setIngresos((n) => n + 1);
-            setResult(data);
-          } catch {
-            if (mounted) {
-              setError("Error de conexión al verificar. Probá de nuevo.");
-              processing.current = false;
-              try {
-                scanner.resume();
-              } catch {
-                /* ignore */
-              }
-            }
-          }
-        },
+        { ...base, videoConstraints: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+        alLeer,
         () => {}
       )
+      // Si el celular no acepta esa resolución, se prende con lo básico.
+      .catch(() => scanner.start({ facingMode: "environment" }, base, alLeer, () => {}))
       .then(() => {
-        // Si mientras arrancaba se cambió de fiesta o se salió de la pantalla, se apaga acá.
-        if (!mounted) apagar();
+        if (!mounted) {
+          apagar();
+          return;
+        }
+        // Si había un resultado o la búsqueda abierta mientras reiniciaba, queda en pausa.
+        if (processing.current) pausar();
       })
       .catch(() => {
-        if (mounted) setError("No se pudo abrir la cámara. Revisá los permisos del navegador.");
+        if (mounted) setCamError("No se pudo abrir la cámara. Revisá que el navegador tenga permiso de cámara.");
       })
       .finally(() => {
         arrancando = false;
@@ -294,48 +658,102 @@ export function QRScanner() {
 
     return () => {
       mounted = false;
-      // Si todavía está arrancando, lo apaga el .then de arriba.
       if (!arrancando) apagar();
     };
-  }, [eventoId]);
+  }, [eventoId, reinicio, pausar, verificar]);
 
   const siguiente = useCallback(() => {
     setResult(null);
-    setError("");
+    setSinSenal(false);
+    if (ultimoQr.current) ultimoQr.current = { ...ultimoQr.current, at: Date.now() };
     processing.current = false;
-    try {
-      scannerRef.current?.resume();
-    } catch {
-      window.location.reload();
+    const sc = scannerRef.current;
+    if (!sc) return;
+    const estado = sc.getState();
+    // La cámara se cortó mientras se mostraba el resultado (pantalla apagada): se prende de nuevo.
+    if (estado === Html5QrcodeScannerState.NOT_STARTED || camaraCortada()) {
+      setReinicio((n) => n + 1);
+      return;
+    }
+    if (estado === Html5QrcodeScannerState.PAUSED) {
+      try {
+        sc.resume();
+      } catch {
+        setReinicio((n) => n + 1);
+      }
     }
   }, []);
 
+  const abrirBusqueda = () => {
+    processing.current = true;
+    pausar();
+    setBuscando(true);
+  };
+
+  const cerrarBusqueda = () => {
+    setBuscando(false);
+    siguiente();
+  };
+
+  const marcarDesdeBusqueda = (ticketId: string) => {
+    setBuscando(false);
+    processing.current = true;
+    verificar(ticketId, true);
+  };
+
+  // Primer toque: se habilita el sonido (en iPhone el audio solo arranca después de tocar la pantalla).
+  const activarSonido = () => {
+    if (audioRef.current) {
+      if (audioRef.current.state === "suspended") audioRef.current.resume().catch(() => {});
+      return;
+    }
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      audioRef.current = new Ctx();
+    } catch {
+      /* sin audio */
+    }
+  };
+
+  const eventosOrdenados = eventos ? ordenarParaSelector(eventos, ahora) : [];
+  const deHoy = evento ? esDeHoy(evento, ahora) : false;
+
   return (
-    <div className="relative min-h-[100dvh] bg-black text-white">
-      {/* El lector queda montado siempre; el resultado se superpone. */}
-      <div className={result ? "hidden" : "flex min-h-[100dvh] flex-col"}>
+    <div className="relative min-h-[100dvh] bg-black text-white" onPointerDown={activarSonido}>
+      {/* El lector queda montado siempre; los resultados y la búsqueda se superponen. */}
+      <div className={ocupado ? "hidden" : "flex min-h-[100dvh] flex-col"}>
         <header className="flex items-center gap-3 border-b border-white/10 bg-noche px-3 py-3">
           <Link href="/staff" aria-label="Volver al menú" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15">
             <IconAtras size={18} />
           </Link>
           <div className="flex min-w-0 flex-1 flex-col">
-            <label htmlFor="fiesta-scanner" className="text-[10px] font-semibold tracking-[0.18em] text-white/50">
-              FIESTA
-            </label>
+            {evento ? (
+              <span className={`truncate text-[10px] font-semibold tracking-[0.14em] ${deHoy ? "text-green-400" : "text-amber-300"}`}>
+                {deHoy ? "HOY" : `NO ES HOY · ${diaCorto(evento.fecha)}`}
+                {evento.lugar ? ` · ${evento.lugar.toUpperCase()}` : ""}
+              </span>
+            ) : (
+              <label htmlFor="fiesta-scanner" className="text-[10px] font-semibold tracking-[0.18em] text-white/50">
+                FIESTA
+              </label>
+            )}
             {eventos === null ? (
-              <span className="text-sm text-white/60">Cargando…</span>
+              <span className="text-sm text-white/60">{cargaSinSenal ? "Sin señal. Reintentando…" : "Cargando…"}</span>
             ) : eventos.length === 0 ? (
               <span className="text-sm text-amber-300">No hay fiestas cargadas</span>
             ) : (
               <select
                 id="fiesta-scanner"
+                aria-label="Fiesta"
                 value={eventoId}
                 onChange={(e) => setEventoId(e.target.value)}
                 className="w-full truncate bg-transparent font-display text-[15px] font-bold text-white outline-none"
               >
-                {eventos.map((e) => (
+                {!eventoId && <option value="">Elegí la fiesta</option>}
+                {eventosOrdenados.map((e) => (
                   <option key={e.id} value={e.id} className="bg-noche">
                     {diaCorto(e.fecha)} · {e.nombre}
+                    {yaPaso(e, ahora) ? " (ya pasó)" : ""}
                   </option>
                 ))}
               </select>
@@ -347,26 +765,54 @@ export function QRScanner() {
           </div>
         </header>
 
-        {error ? (
+        {evento && !deHoy && (
+          <p className="bg-amber-400 px-4 py-2 text-center text-xs font-bold text-[#1a1206]">
+            Esta fiesta no es hoy. Revisá que sea la de esta puerta.
+          </p>
+        )}
+
+        {camError ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-            <p className="text-red-300">{error}</p>
-            <button type="button" onClick={() => window.location.reload()} className="btn-oro h-12 px-6 text-sm">
+            <p className="text-red-300">{camError}</p>
+            <button type="button" onClick={() => setReinicio((n) => n + 1)} className="btn-oro h-12 px-6 text-sm">
               Reintentar
             </button>
           </div>
-        ) : (
-          <>
-            <div id={SCANNER_ID} className="w-full flex-1 [&_video]:!w-full [&_video]:object-cover" />
-            <p className="px-4 py-4 text-center text-sm text-white/60">
-              {eventoId ? "Apuntá al QR de la entrada" : "Elegí la fiesta para empezar"}
-            </p>
-          </>
-        )}
+        ) : null}
+        <div className={camError ? "hidden" : "relative flex w-full flex-1 flex-col"}>
+          <div id={SCANNER_ID} className="w-full flex-1 [&_video]:!w-full [&_video]:object-cover" />
+          {verificando && (
+            <div className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-black/80 px-4 py-2 text-sm font-semibold">
+              Verificando…
+            </div>
+          )}
+        </div>
+        <div className="flex flex-col gap-3 px-4 py-4">
+          <p className="text-center text-sm text-white/60">{eventoId ? "Apuntá al QR de la entrada" : "Elegí la fiesta para empezar"}</p>
+          {evento && (
+            <button
+              type="button"
+              onClick={abrirBusqueda}
+              className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-white/25 text-sm font-semibold"
+            >
+              <IconLupa size={16} /> Buscar por DNI o nombre
+            </button>
+          )}
+        </div>
       </div>
 
-      {result && (
-        <Resultado result={result} evento={evento} onNext={siguiente} auto={result.status === "valido"} />
+      {preguntar.length > 0 && (
+        <ElegirFiesta
+          opciones={preguntar}
+          onElegir={(id) => {
+            setPreguntar([]);
+            setEventoId(id);
+          }}
+        />
       )}
+      {buscando && evento && <BuscarEntrada evento={evento} onCerrar={cerrarBusqueda} onMarcar={marcarDesdeBusqueda} />}
+      {sinSenal && <SinSenal onNext={siguiente} />}
+      {result && <Resultado result={result} evento={evento} onNext={siguiente} />}
     </div>
   );
 }

@@ -24,6 +24,18 @@ export const IconFlecha = (p: P) => (
     <path d="M5 12h14M13 6l6 6-6 6" />
   </Svg>
 );
+export const IconLupa = (p: P) => (
+  <Svg {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="M20 20l-3.5-3.5" />
+  </Svg>
+);
+export const IconSinSenal = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5.2-2.8M19 13a10 10 0 0 0-2.4-1.7M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8A15 15 0 0 0 11 5" />
+    <path d="M12 20h.01" />
+  </Svg>
+);
 export const IconAtras = (p: P) => (
   <Svg {...p}>
     <path d="M15 6l-6 6 6 6" />
