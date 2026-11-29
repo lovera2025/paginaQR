@@ -14,10 +14,12 @@ import {
   validarDatosComprador,
 } from "@/lib/entradas/tipos";
 import { mensajeCancelada, prepararAnulacion, textoAnulacion } from "@/lib/entradas/anulaciones";
+import { coincideBusqueda, criterioBusqueda, MAX_RESULTADOS_PUERTA } from "@/lib/puerta";
 import type {
   ActivityLog,
   AdminStats,
   Branding,
+  EntradaPuerta,
   Evento,
   EventoCatalogo,
   HistorialItem,
@@ -454,16 +456,19 @@ export function releaseEmailSend(ordenId: string) {
 
 // ─── Puerta ──────────────────────────────────────────────────────────────
 
-export function verifyTicket(ticketId: string, eventoId?: string): VerifyResult {
+export function verifyTicket(ticketId: string, eventoId?: string, opciones: { manual?: boolean } = {}): VerifyResult {
+  const ahora = new Date().toISOString();
   const ticket = getTicket(ticketId);
-  if (!ticket) return { status: "invalido", message: "QR no reconocido" };
+  if (!ticket) return { status: "invalido", message: "QR no reconocido", ahora };
 
   const evento = getEventoById(ticket.eventoId);
   const modo = getOrden(ticket.ordenId)?.modoPago;
   const extra = {
     eventoNombre: evento?.nombre,
     eventoFecha: evento?.fecha,
+    eventoLugar: evento?.lugar,
     prueba: modo === "simulado" || modo === "sandbox",
+    ahora,
   };
 
   if (eventoId && ticket.eventoId !== eventoId) {
@@ -482,10 +487,10 @@ export function verifyTicket(ticketId: string, eventoId?: string): VerifyResult 
   }
 
   ticket.usado = true;
-  ticket.usadoAt = new Date().toISOString();
+  ticket.usadoAt = ahora;
   logActivity(
     "ingreso",
-    `Ingreso ${evento?.slug ?? ""}: ${ticket.compradorNombre} · ${ticket.tipoNombre} (${ticket.numeroEntrada}/${ticket.totalEntradas})`
+    `${opciones.manual ? "Ingreso manual" : "Ingreso"} ${evento?.slug ?? ""}: ${ticket.compradorNombre} · ${ticket.tipoNombre} (${ticket.numeroEntrada}/${ticket.totalEntradas})`
   );
   return { status: "valido", ticket, ...extra, message: "Entrada válida · bienvenido/a" };
 }
@@ -701,4 +706,31 @@ export function updateBranding(data: Partial<Branding>): Branding {
   const store = getStore();
   store.branding = { ...store.branding, ...data };
   return { ...store.branding };
+}
+
+// ─── Puerta: búsqueda por DNI o nombre ─────────────────────────────────────
+
+/** Entradas pagadas de esa fiesta cuyo comprador coincide con el DNI o el nombre buscado. */
+export function buscarEntradasPuerta(eventoId: string, q: string): EntradaPuerta[] {
+  const c = criterioBusqueda(q);
+  if (!c) return [];
+  const store = getStore();
+  const ordenes = store.ordenes.filter((o) => o.eventoId === eventoId && o.estado === "aprobado" && coincideBusqueda(o, c));
+  const dniDe = new Map(ordenes.map((o) => [o.id, o.compradorDni ?? null]));
+  return store.tickets
+    .filter((t) => dniDe.has(t.ordenId))
+    .sort((a, b) => a.compradorNombre.localeCompare(b.compradorNombre) || a.numeroEntrada - b.numeroEntrada)
+    .slice(0, MAX_RESULTADOS_PUERTA)
+    .map((t) => ({
+      id: t.id,
+      compradorNombre: t.compradorNombre,
+      compradorDni: dniDe.get(t.ordenId) ?? null,
+      tipoNombre: t.tipoNombre,
+      estilo: t.estilo,
+      numeroEntrada: t.numeroEntrada,
+      totalEntradas: t.totalEntradas,
+      usado: t.usado,
+      usadoAt: t.usadoAt,
+      cancelado: t.cancelado,
+    }));
 }

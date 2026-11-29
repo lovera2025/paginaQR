@@ -146,7 +146,7 @@ function PinPad({ onLogin, aviso }: { onLogin: (rol: Rol) => void; aviso: string
           {enviando ? "…" : <IconFlecha size={22} />}
         </button>
       </div>
-      <p className="text-[11px] text-white/40">La sesión dura 12 horas en este teléfono.</p>
+      <p className="text-center text-[11px] text-white/40">Con el PIN de puerta quedás adentro 30 días en este teléfono; con el del organizador, 12 horas.</p>
     </div>
   );
 }
@@ -269,16 +269,19 @@ function StaffContent() {
   const router = useRouter();
   const params = useSearchParams();
   const next = params.get("next");
+  // Desde el botón "volver" del scanner se muestra el menú (para cerrar sesión) en vez de volver solo.
+  const verMenu = params.get("menu") === "1";
   const [rol, setRol] = useState<Rol | null | undefined>(undefined);
   const [aviso, setAviso] = useState(params.get("expirado") ? "Tu sesión venció. Ingresá de nuevo." : "");
 
   const entrar = useCallback(
     (r: Rol) => {
-      const destino = destinoPermitido(next, r);
+      // La puerta solo tiene el scanner: entra directo (también la app instalada, que abre en /staff).
+      const destino = destinoPermitido(next, r) ?? (r === "scanner" && !verMenu ? "/scanner" : null);
       if (destino) router.replace(destino);
       else setRol(r);
     },
-    [next, router]
+    [next, router, verMenu]
   );
 
   useEffect(() => {

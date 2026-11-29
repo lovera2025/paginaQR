@@ -9,7 +9,23 @@ export interface AuthSession {
   exp: number;
 }
 
+/** Sesión del organizador (panel): 12 h. */
 export const SESSION_MS = 12 * 60 * 60 * 1000;
+/**
+ * Sesión de la puerta: 30 días. El de la puerta pone el PIN una vez y le sirve para todas las
+ * fiestas; si el organizador cambia el PIN de puerta, se cierra en todos sus celulares.
+ */
+export const SESION_PUERTA_MS = 30 * 24 * 60 * 60 * 1000;
+/** Pasado este tiempo desde que se firmó, la sesión se renueva sola mientras se usa. */
+const RENOVAR_CADA_MS = 4 * 60 * 60 * 1000;
+
+export function duracionSesion(role: AuthRole): number {
+  return role === "scanner" ? SESION_PUERTA_MS : SESSION_MS;
+}
+
+export function debeRenovarse(session: AuthSession, now = Date.now()): boolean {
+  return session.exp - now < duracionSesion(session.role) - RENOVAR_CADA_MS;
+}
 
 declare global {
   // eslint-disable-next-line no-var
@@ -34,7 +50,7 @@ function firma(datos: string, secret: string): string {
 
 /** Valor de la cookie: rol:revisión:vencimiento:firma */
 export function firmarSesion(role: AuthRole, pinRevision: number, now = Date.now(), secret = authSecret()): string {
-  const datos = `${role}:${pinRevision}:${now + SESSION_MS}`;
+  const datos = `${role}:${pinRevision}:${now + duracionSesion(role)}`;
   return `${datos}:${firma(datos, secret)}`;
 }
 

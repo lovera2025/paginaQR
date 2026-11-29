@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
-import { getAppPins } from "@/lib/auth/pins";
-import { firmarSesion, leerSesion, SESSION_MS, type AuthRole, type AuthSession } from "@/lib/auth/session";
+import { getAppPins, revisionDelRol } from "@/lib/auth/pins";
+import { debeRenovarse, duracionSesion, firmarSesion, leerSesion, type AuthRole, type AuthSession } from "@/lib/auth/session";
 
 export type { AuthRole, AuthSession } from "@/lib/auth/session";
 
@@ -12,7 +12,7 @@ export function setAuthCookie(role: AuthRole, pinRevision: number) {
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: SESSION_MS / 1000,
+    maxAge: duracionSesion(role) / 1000,
   });
 }
 
@@ -29,16 +29,30 @@ export async function isSessionValid(): Promise<boolean> {
   const session = getAuthSession();
   if (!session) return false;
   const pins = await getAppPins();
-  return session.pinRevision === pins.pinRevision;
+  return session.pinRevision === revisionDelRol(session.role, pins);
+}
+
+/**
+ * Sesión vigente con permiso para ese rol (null si no hay o no alcanza).
+ * Si la base no responde y no hay PIN en memoria tira `PinsNoDisponibles` (un corte no es "sesión vencida").
+ */
+export async function sesionCon(role: AuthRole): Promise<AuthSession | null> {
+  const session = getAuthSession();
+  if (!session) return null;
+
+  const pins = await getAppPins();
+  // La puerta tiene su propia revisión: cambiar solo el PIN de puerta no saca al organizador.
+  if (session.pinRevision !== revisionDelRol(session.role, pins)) return null;
+
+  if (role === "admin") return session.role === "admin" ? session : null;
+  return session.role === "scanner" || session.role === "admin" ? session : null;
 }
 
 export async function requireAuth(role: AuthRole): Promise<boolean> {
-  const session = getAuthSession();
-  if (!session) return false;
+  return Boolean(await sesionCon(role));
+}
 
-  const pins = await getAppPins();
-  if (session.pinRevision !== pins.pinRevision) return false;
-
-  if (role === "admin") return session.role === "admin";
-  return session.role === "scanner" || session.role === "admin";
+/** Si le quedan menos de 8 h, se vuelve a firmar: la puerta no se vence en plena fiesta. */
+export function renovarSesion(session: AuthSession, now = Date.now()) {
+  if (debeRenovarse(session, now)) setAuthCookie(session.role, session.pinRevision);
 }

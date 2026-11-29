@@ -1,8 +1,58 @@
 # PaginaQR / Junior Eventos — Contexto del proyecto
 
 > Documento de referencia para continuar el desarrollo en cualquier chat/sesión.
-> Última actualización: **18 noviembre 2026** — Se cobra por **transferencia con Talo** desde el 16 nov (Mercado Pago real cargado pero **pausado**). Arreglo de "pagan y no ven el PDF": DNI + fecha de nacimiento en la compra, **Recuperar mis entradas** en la web, pantallas que no se rinden y pagos de Talo que nunca se pierden. Ver **Sesión 18 nov**.
-> **Para retomar en un chat nuevo:** "leé `docs/CONTEXTO.md` y seguimos con lo pendiente" → ir a **Sesión 18 nov** → "Qué falta".
+> Última actualización: **29 noviembre 2026** — Puerta reforzada antes de la primera fiesta (Pinaroli, 4/12): servidores en São Paulo, verificación en un solo viaje a la base, scanner que no se traba sin señal, abre en la fiesta de hoy y busca por DNI o nombre. Ver **Sesión 29 nov**.
+> **Para retomar en un chat nuevo:** "leé `docs/CONTEXTO.md` y seguimos con lo pendiente" → ir a **Sesión 29 nov** → "Qué falta".
+
+## Sesión 29 nov — "que el scanner no se trabe y sea rápido con fila"
+
+### Diagnóstico
+- Las funciones de Vercel corrían en **Washington (iad1)** y la base está en **São Paulo**: `/api/eventos` tardaba ~1,1 s y cada escaneo hacía ~5 viajes a la base (~1 s) + 4 s de pantalla verde.
+- El scanner **recordaba la última fiesta**: el 7/12 habría abierto en La Rotonda (6/12) y todas las entradas daban "Es de otra fiesta". El 12/12 y el 19/12 hay dos fiestas el mismo día en predios distintos.
+- Un error de red sacaba la cámara y obligaba a recargar; `fetch` sin tiempo máximo (se congelaba con señal colgada); un corte de la base mostraba **"QR no reconocido" a una entrada buena** y, al leer los PIN, **sacaba al de la puerta al login** (caía a la revisión 0 del env, y el chequeo de cada 30 s borraba la cookie). Pantalla apagada → cámara negra; sin sonido en iPhone; el mismo QR frente a la cámara daba un falso "Ya ingresó".
+
+### Hecho
+- **`vercel.json` con `regions: ["gru1"]`** (Hobby permite una región). Todo el sitio va más rápido (compra, consultas de pago, scanner).
+- **Función SQL `verificar_entrada(p_ticket, p_evento, p_manual)`** (`supabase/migrations/2026_12_puerta.sql`, **ya aplicada en la base real**): marca atómica solo si es de esa fiesta, no usada y no anulada; devuelve estado + entrada + fiesta/fecha/**predio** + modo de pago + hora del servidor; anota "Ingreso"/"Ingreso manual" en Actividad. Solo `service_role` (la clave pública no la puede llamar). `verifyTicket` la usa y, si faltara, cae al camino viejo. Probada en la base real con datos inventados dentro de un bloque que se deshace: todos los casos bien y conteos idénticos antes/después (9 fiestas, 134 compras, 149 entradas, 1 usada, 258 actividad).
+- **Errores ≠ respuestas**: un corte de la base responde 503 → el scanner muestra **"Sin señal — la entrada NO se marcó"** (gris), nunca "no reconocido" ni "ya ingresó". `getTicket` y `getEventosAdmin` ya no se tragan errores.
+- **PIN en memoria 60 s** (`lib/auth/pins.ts`): si la base falla vale la última lectura buena; sin ninguna → 503, no "sesión vencida". `PinGate` solo manda al login si el servidor contesta "sin sesión" (nunca por un corte). **La sesión se renueva sola** (`/api/auth/check`, cada 30 s mientras el panel o el scanner están abiertos): ya no se vence en plena fiesta.
+- **Scanner nuevo** (`components/scanner/QRScanner.tsx`, reglas en `lib/puerta.ts`):
+  - Abre en la **fiesta de hoy** (todo el día de la fiesta y la madrugada siguiente); si hay una en curso gana esa; si hay **dos hoy** pregunta "¿En qué fiesta estás?" con el predio. Arriba "HOY · predio" (verde) o "NO ES HOY" (amarillo). En el selector: hoy, próximas y las que pasaron al final.
+  - Lector: solo QR, lector nativo del celular si existe, 20 fps, 1280×720, sin imagen espejada.
+  - 5 s máximo por intento + 1 reintento; si la respuesta se perdió pero la entrada se marcó, da **verde** (no un falso amarillo). Verde vuelve sola a los **2 s**; el mismo QR no se relee por 6 s.
+  - "Ya ingresó" muestra hora y **"hace X min"** (con la hora del servidor). "Otra fiesta" muestra nombre, fecha y predio y **no la gasta**.
+  - Pantalla siempre encendida (Wake Lock), cámara que se reinicia sola al volver, sonido con el primer toque (iPhone).
+  - **Buscar por DNI o nombre** (`GET /api/puerta/buscar`): DNI exacto (6+ números) o nombre sin tildes (3+ letras, todas las palabras); solo entradas **pagadas de esa fiesta**; nada de montos; "Marcar ingreso" usa la misma verificación.
+- QR del comprador con margen blanco 2 y aviso "brillo al máximo".
+- Tests: `tests/puerta.test.ts` (casos de la puerta, base simulada, PIN, sesión) y `tests/puerta-scanner.test.ts` (fiesta de hoy, días seguidos, dos el mismo día, búsqueda). `npm test` 167/167, lint, tipos y build OK.
+- **Segunda tanda (pedido del usuario: "que el scanner me deje elegir la fiesta", "un solo link", "cambiar solo el PIN de puerta")**, commit `e89dd15`:
+  - Scanner: si la fiesta guardada en el celular no es de hoy, **pregunta "¿Qué fiesta vas a escanear?"** (hoy arriba en dorado, próximas, ya pasaron). Arriba, tarjeta grande **"Estás escaneando"** con flyer, nombre, HOY/NO ES HOY, hora y predio, y botón **Cambiar** (el contador de ingresos vuelve a 0 por fiesta). `elegirFiesta` ahora devuelve la guardada de hoy o `null` (preguntar).
+  - **Un solo link para la puerta: `/puerta`** (abre el scanner; sin sesión pide el PIN). Está en **Panel → Seguridad → Puerta** con "Mandar por WhatsApp" (mensaje con cómo instalar la app y "cada noche elegí la fiesta") y "Copiar link". El PIN nunca va en el link. Con PIN de puerta, `/staff` entra directo al scanner (la app instalada abre en `/staff`); la flecha del scanner lleva a `/staff?menu=1` para poder cerrar sesión.
+  - **Sesión de puerta de 30 días** (se renueva sola cada 4 h de uso); organizador 12 h.
+  - **Cambiar solo el PIN de puerta** (Seguridad → Puerta): pide el PIN de organizador; columna nueva `app_pins.scanner_revision` (`supabase/migrations/2026_12_pin_puerta.sql`, **falta aplicarla en la base real antes de publicar**). La sesión de puerta se compara con `scanner_revision` y la del organizador con `pin_revision`: cambiar solo el de puerta cierra los celulares de la puerta y el organizador sigue. "Cambiar los dos PIN" sube las dos. La lectura usa `select("*")` y `scanner_revision ?? pin_revision` (anda aunque falte la columna).
+  - Tarjeta **"Scanner de la puerta · Junior Eventos"** en Seguridad con botones "Copiar link de la puerta" y "Enviar por WhatsApp" (sin la dirección a la vista; usa `NEXT_PUBLIC_APP_URL` si no es de la compu). Errores al guardar PIN sin texto técnico.
+  - **Linterna** en el scanner: botón que aparece solo si el celular deja prender el flash desde la web (Android con Chrome; en iPhone no se puede). Se prende sobre la misma cámara sin cambiar la resolución.
+  - Tests: `tests/pin-puerta.test.ts`. `npm test` 170/170, lint, tipos y build OK. Probado en el navegador con base en memoria: `/puerta` → PIN de puerta → "¿Qué fiesta…?" → tarjeta grande → Cambiar (ACTUAL y volver) → `/staff` va directo al scanner; Seguridad → Puerta → cambiar solo el PIN: el organizador sigue adentro, el PIN viejo de puerta da 401 y el nuevo entra.
+- Probado en el navegador con base en memoria a 375 px: compra → pago simulado → QR; selector de dos fiestas; HOY; búsqueda por DNI y por nombre sin tildes; Marcar ingreso (verde 2 s, contador); "Sin señal"; respuesta perdida → verde; con **PIN de puerta**: panel, compras, pagos, Excel y cambiar PIN → "No autorizado", solo ve Scanner. **La cámara no se pudo probar** (el navegador integrado no tiene).
+
+### Aprendido
+- `supabase-js` (postgrest) **reintenta solo** los GET ante 503/520 (1 s, 2 s, 4 s): en tests usar 500 para simular fallas.
+- En Node 20 (la PC) `supabase-js` pide `WebSocket` al crearse: en tests se simula; Vercel usa Node 24.
+- Las herramientas de edición convierten `̀` en el carácter real: para rangos Unicode en regex usar `String.fromCharCode`.
+- Los ids de las fiestas son texto (`rec-pinaroli`), no UUID.
+
+### Cómo se usa (para el jefe y la puerta)
+- **App "JE Staff"**: junioreventos.vercel.app/staff → Android: menú ⋮ → "Instalar app"; iPhone (Safari): Compartir → "Agregar a inicio".
+- **PIN de puerta** = solo scanner (+ búsqueda por DNI de esa fiesta). **PIN del organizador** = panel + scanner: no darlo en la puerta.
+- **Link de la puerta**: Panel → Seguridad → Puerta → "Mandar por WhatsApp" (una sola vez; sirve para todas las fiestas). El PIN de puerta se dice aparte. Queda adentro 30 días.
+- **Cambiar solo el PIN de puerta**: Panel → Seguridad → Puerta → "Cambiar solo el PIN de puerta". Cierra los celulares de la puerta (el organizador sigue): avisarles el PIN nuevo a mano.
+- **Cambiar los dos PIN**: Seguridad → "Cambiar los dos PIN". Cierra la sesión en **todos** los celulares: no hacerlo en plena fiesta.
+
+### Qué falta
+1. **Publicar todo junto (el usuario lo pidió así)**: aplicar `2026_12_pin_puerta.sql` en la base real → push → PR → merge a `main` (commits `cef8b70`, `f2b094f`, `e89dd15` y docs). Después confirmar región `gru1` en Vercel, medir `/api/eventos` (antes 1,1 s) y probar `/puerta` en la dirección pública.
+2. **Prueba con la cámara en celulares reales (usuario)**, sin cambiar nada: instalar JE Staff en un Android y un iPhone, entrar con el PIN de puerta, elegir Pinaroli, escanear la entrada de prueba del jefe que **ya está usada** (tiene que dar amarillo con "hace X días") y un QR cualquiera (gris); probar "Buscar por DNI" sin marcar; apagar y prender la pantalla (la cámara tiene que volver sola). En iPhone ver si pide permiso de cámara cada vez que se abre la app instalada.
+3. Decidir qué hacer con la **entrada de Pinaroli marcada como usada** (compra real de MP del 10 nov, Anticipada, escaneada en la prueba del lanzamiento): si es de alguien que va a ir, en la puerta le daría "Ya ingresó".
+4. Lo pendiente de la sesión 18 nov (transferencia real chica del jefe, WhatsApp de contacto, plan de Vercel).
 
 ## Sesión 18 nov — "algunos pagan y no les aparece el PDF"
 

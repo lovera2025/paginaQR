@@ -1,18 +1,28 @@
 import { NextResponse } from "next/server";
-import { clearAuthCookie, getAuthSession } from "@/lib/auth/cookies";
-import { getAppPins } from "@/lib/auth/pins";
+import { clearAuthCookie, getAuthSession, renovarSesion } from "@/lib/auth/cookies";
+import { getAppPins, revisionDelRol } from "@/lib/auth/pins";
 
+export const dynamic = "force-dynamic";
+
+/** El panel y el scanner preguntan cada 30 s: de paso la sesión se renueva mientras estén abiertos. */
 export async function GET() {
   const session = getAuthSession();
   if (!session) {
     return NextResponse.json({ role: null, stale: false });
   }
 
-  const pins = await getAppPins();
-  if (session.pinRevision !== pins.pinRevision) {
+  let pins;
+  try {
+    pins = await getAppPins();
+  } catch {
+    // Corte de la base: no se cierra la sesión de nadie, se vuelve a preguntar después.
+    return NextResponse.json({ error: "Sin conexión con la base" }, { status: 503 });
+  }
+  if (session.pinRevision !== revisionDelRol(session.role, pins)) {
     clearAuthCookie();
     return NextResponse.json({ role: null, stale: true });
   }
 
+  renovarSesion(session);
   return NextResponse.json({ role: session.role, stale: false });
 }

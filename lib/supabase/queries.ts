@@ -28,12 +28,14 @@ import {
   type TicketConteo,
 } from "@/lib/entradas/tipos";
 import { SEED_BRANDING } from "@/lib/mock/seed";
+import { coincideBusqueda, criterioBusqueda, MAX_RESULTADOS_PUERTA } from "@/lib/puerta";
 import type { OrdenRow, TicketRow } from "./types";
 import { traerTodo } from "./paginar";
 import type {
   ActivityLog,
   AdminStats,
   Branding,
+  EntradaPuerta,
   Evento,
   EventoCatalogo,
   HistorialItem,
@@ -71,11 +73,13 @@ export async function getEventosPublicados(): Promise<Evento[]> {
 }
 
 export async function getEventosAdmin(): Promise<Evento[]> {
-  const { data } = await db()
+  const { data, error } = await db()
     .from("eventos")
     .select("*")
     .neq("estado", "finalizado")
     .order("fecha", { ascending: true });
+  // Un corte no es "no hay fiestas": en el scanner y el panel se reintenta.
+  if (error) throw new Error(`No se pudieron leer las fiestas: ${error.message}`);
   return (data ?? []).map(mapEvento);
 }
 
@@ -594,7 +598,9 @@ export async function getTicketsByOrden(ordenId: string): Promise<Ticket[]> {
 }
 
 export async function getTicket(ticketId: string): Promise<Ticket | null> {
-  const { data } = await db().from("tickets").select("*").eq("id", ticketId).maybeSingle();
+  const { data, error } = await db().from("tickets").select("*").eq("id", ticketId).maybeSingle();
+  // Un id mal formado es "no existe"; un corte de la base no (en la puerta daría "QR no reconocido" a una entrada buena).
+  if (error && error.code !== "22P02") throw new Error(`No se pudo leer la entrada: ${error.message}`);
   return data ? mapTicket(data) : null;
 }
 
@@ -617,11 +623,136 @@ export async function releaseEmailSend(ordenId: string): Promise<void> {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function verifyTicket(ticketId: string, eventoId?: string): Promise<VerifyResult> {
-  if (!UUID_RE.test(ticketId)) return { status: "invalido", message: "QR no reconocido" };
+interface VerificarEntradaRpc {
+  status: VerifyResult["status"];
+  ticket?: TicketRow;
+  evento_nombre?: string | null;
+  evento_fecha?: string | null;
+  evento_lugar?: string | null;
+  modo_pago?: string | null;
+  ahora?: string;
+}
 
+/** La función SQL todavía no está instalada (deploy antes que la migración): se usa el camino viejo. */
+function faltaFuncion(error: { code?: string; message?: string }): boolean {
+  const msg = error.message ?? "";
+  return (
+    error.code === "PGRST202" ||
+    error.code === "42883" ||
+    (/verificar_entrada/.test(msg) && /could not find|does not exist/i.test(msg))
+  );
+}
+
+function mensajeVerificacion(status: VerifyResult["status"], ticket?: Ticket): string {
+  if (status === "valido") return "Entrada válida · bienvenido/a";
+  if (status === "otro_evento") return "Es de otra fiesta";
+  if (status === "cancelada" && ticket) return mensajeCancelada(ticket);
+  if (status === "usada") return `Ya ingresó${ticket?.usadoAt ? ` a las ${horaAr(ticket.usadoAt)} hs` : ""}`;
+  return "QR no reconocido";
+}
+
+/**
+ * Puerta: verifica y marca la entrada en un solo viaje a la base (`verificar_entrada`).
+ * Si la base falla, tira error (la ruta responde 503): nunca se informa "QR no reconocido" por un corte.
+ */
+export async function verifyTicket(
+  ticketId: string,
+  eventoId?: string,
+  opciones: { manual?: boolean } = {}
+): Promise<VerifyResult> {
+  if (!UUID_RE.test(ticketId)) return { status: "invalido", message: "QR no reconocido", ahora: new Date().toISOString() };
+
+  const { data, error } = await db().rpc("verificar_entrada", {
+    p_ticket: ticketId,
+    p_evento: eventoId ?? null,
+    p_manual: Boolean(opciones.manual),
+  });
+  if (error) {
+    if (faltaFuncion(error)) return verifyTicketPorPartes(ticketId, eventoId, opciones);
+    throw new Error(`No se pudo verificar la entrada: ${error.message}`);
+  }
+  const r = data as VerificarEntradaRpc | null;
+  if (!r?.status) throw new Error("Respuesta vacía al verificar la entrada");
+  const ticket = r.ticket ? mapTicket(r.ticket) : undefined;
+  if (r.status === "invalido" || !ticket) {
+    return { status: "invalido", message: "QR no reconocido", ahora: r.ahora };
+  }
+  return {
+    status: r.status,
+    ticket,
+    eventoNombre: r.evento_nombre ?? undefined,
+    eventoFecha: r.evento_fecha ?? undefined,
+    eventoLugar: r.evento_lugar ?? undefined,
+    prueba: r.modo_pago === "simulado" || r.modo_pago === "sandbox",
+    message: mensajeVerificacion(r.status, ticket),
+    ahora: r.ahora,
+  };
+}
+
+/**
+ * Puerta: entradas pagadas de esa fiesta por DNI (exacto) o nombre (sin tildes, todas las palabras).
+ * Trae las compras aprobadas de la fiesta (son cientos, no miles) y filtra acá para ignorar tildes.
+ */
+export async function buscarEntradasPuerta(eventoId: string, q: string): Promise<EntradaPuerta[]> {
+  const c = criterioBusqueda(q);
+  if (!c) return [];
+
+  let ordenes: { id: string; comprador_nombre: string; comprador_dni: string | null }[];
+  if (c.tipo === "dni") {
+    const { data, error } = await db()
+      .from("ordenes")
+      .select("id, comprador_nombre, comprador_dni")
+      .eq("evento_id", eventoId)
+      .eq("estado", "aprobado")
+      .eq("comprador_dni", c.dni)
+      .limit(MAX_RESULTADOS_PUERTA);
+    if (error) throw new Error(`No se pudo buscar: ${error.message}`);
+    ordenes = data ?? [];
+  } else {
+    const todas = await traerTodo<{ id: string; comprador_nombre: string; comprador_dni: string | null }>((desde, hasta) =>
+      db()
+        .from("ordenes")
+        .select("id, comprador_nombre, comprador_dni")
+        .eq("evento_id", eventoId)
+        .eq("estado", "aprobado")
+        .order("id")
+        .range(desde, hasta)
+    );
+    ordenes = todas.filter((o) => coincideBusqueda({ compradorNombre: o.comprador_nombre, compradorDni: o.comprador_dni }, c));
+  }
+  if (ordenes.length === 0) return [];
+
+  const dniDe = new Map(ordenes.map((o) => [o.id, o.comprador_dni ?? null]));
+  const ids = Array.from(dniDe.keys()).slice(0, 100);
+  const { data: filas, error } = await db().from("tickets").select("*").in("orden_id", ids);
+  if (error) throw new Error(`No se pudo buscar: ${error.message}`);
+  return ((filas ?? []) as TicketRow[])
+    .map(mapTicket)
+    .sort((a, b) => a.compradorNombre.localeCompare(b.compradorNombre) || a.numeroEntrada - b.numeroEntrada)
+    .slice(0, MAX_RESULTADOS_PUERTA)
+    .map((t) => ({
+      id: t.id,
+      compradorNombre: t.compradorNombre,
+      compradorDni: dniDe.get(t.ordenId) ?? null,
+      tipoNombre: t.tipoNombre,
+      estilo: t.estilo,
+      numeroEntrada: t.numeroEntrada,
+      totalEntradas: t.totalEntradas,
+      usado: t.usado,
+      usadoAt: t.usadoAt,
+      cancelado: t.cancelado,
+    }));
+}
+
+/** Camino anterior (varias consultas), solo mientras la función SQL no esté instalada. */
+async function verifyTicketPorPartes(
+  ticketId: string,
+  eventoId?: string,
+  opciones: { manual?: boolean } = {}
+): Promise<VerifyResult> {
+  const ahora = new Date().toISOString();
   const existing = await getTicket(ticketId);
-  if (!existing) return { status: "invalido", message: "QR no reconocido" };
+  if (!existing) return { status: "invalido", message: "QR no reconocido", ahora };
 
   const [evento, ordenModo] = await Promise.all([
     getEventoById(existing.eventoId),
@@ -631,7 +762,9 @@ export async function verifyTicket(ticketId: string, eventoId?: string): Promise
   const extra = {
     eventoNombre: evento?.nombre,
     eventoFecha: evento?.fecha,
+    eventoLugar: evento?.lugar,
     prueba: modo === "simulado" || modo === "sandbox",
+    ahora,
   };
 
   if (eventoId && existing.eventoId !== eventoId) {
@@ -647,27 +780,20 @@ export async function verifyTicket(ticketId: string, eventoId?: string): Promise
     .eq("cancelado", false)
     .select()
     .maybeSingle();
-  if (error) return { status: "invalido", message: "Error al verificar" };
+  if (error) throw new Error(`No se pudo marcar la entrada: ${error.message}`);
 
   if (updated) {
     const ticket = mapTicket(updated);
     await logActivity(
       "ingreso",
-      `Ingreso ${evento?.slug ?? ""}: ${ticket.compradorNombre} · ${ticket.tipoNombre} (${ticket.numeroEntrada}/${ticket.totalEntradas})`
+      `${opciones.manual ? "Ingreso manual" : "Ingreso"} ${evento?.slug ?? ""}: ${ticket.compradorNombre} · ${ticket.tipoNombre} (${ticket.numeroEntrada}/${ticket.totalEntradas})`
     );
-    return { status: "valido", ticket, ...extra, message: "Entrada válida · bienvenido/a" };
+    return { status: "valido", ticket, ...extra, message: mensajeVerificacion("valido", ticket) };
   }
 
   const ticket = (await getTicket(ticketId)) ?? existing;
-  if (ticket.cancelado) {
-    return { status: "cancelada", ticket, ...extra, message: mensajeCancelada(ticket) };
-  }
-  return {
-    status: "usada",
-    ticket,
-    ...extra,
-    message: `Ya ingresó${ticket.usadoAt ? ` a las ${horaAr(ticket.usadoAt)} hs` : ""}`,
-  };
+  const status = ticket.cancelado ? "cancelada" : "usada";
+  return { status, ticket, ...extra, message: mensajeVerificacion(status, ticket) };
 }
 
 export async function cancelTicket(

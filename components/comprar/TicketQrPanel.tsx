@@ -19,7 +19,8 @@ function QrImagen({ ticketId }: { ticketId: string }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let cancel = false;
-    QRCode.toDataURL(ticketId, { width: 440, margin: 1, color: { dark: "#000000", light: "#ffffff" } }).then((u) => {
+    // Margen blanco de 2 cuadritos: con 1 algunos celulares tardan más en leerlo sobre la tarjeta oscura.
+    QRCode.toDataURL(ticketId, { width: 440, margin: 2, color: { dark: "#000000", light: "#ffffff" } }).then((u) => {
       if (!cancel) setSrc(u);
     });
     return () => {
@@ -233,8 +234,8 @@ export function TicketQrPanel({ orden }: { orden: Orden }) {
       <div className="tarjeta flex flex-col gap-1.5 p-4">
         <p className="text-[13px] font-semibold">En la puerta</p>
         <p className="text-xs leading-relaxed text-white/60">
-          Mostrá el QR desde el PDF, una captura o esta pantalla. Cada QR entra a una sola persona, una sola vez. No lo
-          publiques en redes.
+          Mostrá el QR desde el PDF, una captura o esta pantalla, con el brillo del celular al máximo para que se lea al
+          toque. Cada QR entra a una sola persona, una sola vez. No lo publiques en redes.
         </p>
       </div>
 

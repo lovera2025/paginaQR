@@ -7,6 +7,7 @@ import { BrandingForm } from "@/components/admin/BrandingForm";
 import { VentasGenerales } from "@/components/admin/VentasGenerales";
 import { AnularModal } from "@/components/admin/AnularModal";
 import { ChecklistPruebas } from "@/components/admin/ChecklistPruebas";
+import { PuertaSeguridad } from "@/components/admin/PuertaSeguridad";
 import { ConectarMercadoPago } from "@/components/admin/ConectarMercadoPago";
 import { EtapasVenta } from "@/components/admin/EtapasVenta";
 import { GuiaInicio } from "@/components/admin/GuiaInicio";
@@ -2220,16 +2221,18 @@ export function AdminDashboard() {
                 }}
                 className="mt-5 w-full rounded-xl bg-white py-3 text-sm font-semibold text-black hover:bg-white/90"
               >
-                Cambiar los PIN
+                Cambiar los dos PIN
               </button>
             </div>
+
+            <PuertaSeguridad />
 
             {pinChangeOpen && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
                 <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#12121a] p-6">
                   <h2 className="mb-2 text-lg font-bold">Cambiar los PIN</h2>
                   <p className="mb-4 text-sm text-white/60">
-                    Al guardar se cierra la sesión: volvé a entrar con tu PIN nuevo. Anotalos en un lugar seguro.
+                    Al guardar se cierra la sesión en todos los celulares (el tuyo y los de la puerta): volvé a entrar con tu PIN nuevo. Anotalos en un lugar seguro.
                   </p>
                   <form onSubmit={handleChangePins} className="space-y-4">
                     <div>
