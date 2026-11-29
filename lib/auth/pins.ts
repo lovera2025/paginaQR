@@ -34,6 +34,9 @@ declare global {
   var __pinsLeyendo: Promise<AppPins> | undefined;
 }
 
+/** Lo que ve el organizador si falla la base al guardar (sin mensajes técnicos). */
+const NO_SE_GUARDO = "No se pudo guardar. Revisá la conexión y probá de nuevo.";
+
 /** Cada cuánto se vuelven a leer los PIN de la base (el panel y el scanner preguntan seguido). */
 const PINS_CACHE_MS = 60_000;
 
@@ -185,7 +188,7 @@ export async function changeAppPins(
 
   if (isSupabaseConfigured()) {
     const client = createServerClient();
-    if (!client) return { error: "Supabase no disponible" };
+    if (!client) return { error: NO_SE_GUARDO };
 
     const nextRevision = current.storedInDb ? current.pinRevision + 1 : 1;
     // Cambiar los dos PIN cierra también las sesiones de la puerta.
@@ -203,7 +206,7 @@ export async function changeAppPins(
         })
         .eq("id", "default");
 
-      if (error) return { error: error.message };
+      if (error) return { error: NO_SE_GUARDO };
     } else {
       const { error } = await client.from("app_pins").insert({
         id: "default",
@@ -213,7 +216,7 @@ export async function changeAppPins(
         scanner_revision: nextScanner,
       });
 
-      if (error) return { error: error.message };
+      if (error) return { error: NO_SE_GUARDO };
     }
 
     global.__pinsCache = undefined;
@@ -249,7 +252,7 @@ export async function changeScannerPin(input: {
   const nextScanner = current.scannerRevision + 1;
   if (isSupabaseConfigured()) {
     const client = createServerClient();
-    if (!client) return { error: "Supabase no disponible" };
+    if (!client) return { error: NO_SE_GUARDO };
     const { error } = current.storedInDb
       ? await client
           .from("app_pins")
@@ -263,7 +266,7 @@ export async function changeScannerPin(input: {
           pin_revision: current.pinRevision,
           scanner_revision: nextScanner,
         });
-    if (error) return { error: error.message };
+    if (error) return { error: NO_SE_GUARDO };
     global.__pinsCache = undefined;
     return { ok: true };
   }

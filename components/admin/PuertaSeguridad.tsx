@@ -18,8 +18,14 @@ export function PuertaSeguridad() {
   const [listo, setListo] = useState(false);
 
   useEffect(() => {
-    setLink(`${window.location.origin}/puerta`);
+    // La dirección pública de la página (no la de la compu de prueba ni la de Vercel).
+    const publica = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
+    const base = publica && !/localhost|127\.0\.0\.1/.test(publica) ? publica : window.location.origin;
+    setLink(`${base}/puerta`);
   }, []);
+
+  // En pantalla, sin "https://": junioreventos.vercel.app/puerta
+  const linkVisible = link.replace(/^https?:\/\//, "");
 
   const mensaje =
     `Scanner de la puerta de Junior Eventos: ${link}\n\n` +
@@ -72,7 +78,7 @@ export function PuertaSeguridad() {
       <p className="mb-4 text-sm text-white/60">
         Mandale este link una sola vez a quien escanea: sirve para todas las fiestas. Cada noche elige la fiesta en el scanner.
       </p>
-      <div className="mb-3 break-all rounded-xl border border-white/10 bg-black/40 px-4 py-3 text-sm text-white/85">{link || "…"}</div>
+      <div className="mb-3 break-all rounded-xl border border-white/10 bg-black/40 px-4 py-3 text-sm text-white/85">{linkVisible || "…"}</div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <a
           href={`https://wa.me/?text=${encodeURIComponent(mensaje)}`}
