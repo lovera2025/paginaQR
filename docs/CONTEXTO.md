@@ -1,7 +1,7 @@
 # PaginaQR / Junior Eventos — Contexto del proyecto
 
 > Documento de referencia para continuar el desarrollo en cualquier chat/sesión.
-> Última actualización: **29 noviembre 2026** — Puerta reforzada antes de la primera fiesta (Pinaroli, 4/12): servidores en São Paulo, verificación en un solo viaje a la base, scanner que no se traba sin señal, abre en la fiesta de hoy y busca por DNI o nombre. Ver **Sesión 29 nov**.
+> Última actualización: **29 noviembre 2026** — Puerta reforzada y **publicada** antes de la primera fiesta (Pinaroli, 4/12): servidores en São Paulo, scanner que no se traba, elegir la fiesta, búsqueda por DNI, linterna, link único de la puerta y PIN de puerta aparte. Ver **Sesión 29 nov**.
 > **Para retomar en un chat nuevo:** "leé `docs/CONTEXTO.md` y seguimos con lo pendiente" → ir a **Sesión 29 nov** → "Qué falta".
 
 ## Sesión 29 nov — "que el scanner no se trabe y sea rápido con fila"
@@ -49,7 +49,7 @@
 - **Cambiar los dos PIN**: Seguridad → "Cambiar los dos PIN". Cierra la sesión en **todos** los celulares: no hacerlo en plena fiesta.
 
 ### Qué falta
-1. **Publicar todo junto (el usuario lo pidió así)**: aplicar `2026_12_pin_puerta.sql` en la base real → push → PR → merge a `main` (commits `cef8b70`, `f2b094f`, `e89dd15` y docs). Después confirmar región `gru1` en Vercel, medir `/api/eventos` (antes 1,1 s) y probar `/puerta` en la dirección pública.
+1. ~~Publicar~~ ✅ **Publicado el 29 nov** (PR `lovera2025/paginaQR#4`, merge `f7d69b2`): región `gru1` confirmada, `/api/eventos` 0,40 s (antes 1,1 s), `/puerta` redirige al scanner, rutas de puerta y PIN dan 401 sin sesión, sin errores en Vercel. Migraciones `2026_12_puerta.sql` y `2026_12_pin_puerta.sql` aplicadas en la base real.
 2. **Prueba con la cámara en celulares reales (usuario)**, sin cambiar nada: instalar JE Staff en un Android y un iPhone, entrar con el PIN de puerta, elegir Pinaroli, escanear la entrada de prueba del jefe que **ya está usada** (tiene que dar amarillo con "hace X días") y un QR cualquiera (gris); probar "Buscar por DNI" sin marcar; apagar y prender la pantalla (la cámara tiene que volver sola). En iPhone ver si pide permiso de cámara cada vez que se abre la app instalada.
 3. Decidir qué hacer con la **entrada de Pinaroli marcada como usada** (compra real de MP del 10 nov, Anticipada, escaneada en la prueba del lanzamiento): si es de alguien que va a ir, en la puerta le daría "Ya ingresó".
 4. Lo pendiente de la sesión 18 nov (transferencia real chica del jefe, WhatsApp de contacto, plan de Vercel).
