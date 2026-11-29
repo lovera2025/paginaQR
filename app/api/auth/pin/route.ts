@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { setAuthCookie, type AuthRole } from "@/lib/auth/cookies";
-import { getAppPins, isWeakPin } from "@/lib/auth/pins";
+import { getAppPins, isWeakPin, revisionDelRol } from "@/lib/auth/pins";
 import { getAppMode } from "@/lib/config";
 import { pinIgual } from "@/lib/auth/session";
 import { crearLimite, ipDe } from "@/lib/limite";
@@ -64,6 +64,6 @@ export async function POST(request: Request) {
   }
 
   fallos.limpiar(ip);
-  setAuthCookie(role, pins.pinRevision);
+  setAuthCookie(role, revisionDelRol(role, pins));
   return NextResponse.json({ ok: true, role });
 }

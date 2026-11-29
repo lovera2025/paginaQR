@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { anularTickets, approveOrden, createOrdenPendiente, getActivity, verifyTicket } from "@/lib/db";
 import { getAppPins, PinsNoDisponibles } from "@/lib/auth/pins";
-import { debeRenovarse, firmarSesion, leerSesion, SESSION_MS } from "@/lib/auth/session";
+import { debeRenovarse, firmarSesion, leerSesion, SESION_PUERTA_MS, SESSION_MS } from "@/lib/auth/session";
 
 // La base de prueba trae las 9 fiestas (en memoria, nunca la real).
 const FIESTA = "rec-pinaroli";
@@ -255,13 +255,20 @@ describe("puerta con la base (simulada)", () => {
   });
 });
 
-describe("sesión de la puerta", () => {
-  it("se renueva sola cuando le quedan menos de 8 h", () => {
+describe("sesiones", () => {
+  it("la del organizador dura 12 h y se renueva sola mientras se usa", () => {
     const ahora = Date.now();
-    const recien = leerSesion(firmarSesion("scanner", 1, ahora), ahora)!;
+    const recien = leerSesion(firmarSesion("admin", 1, ahora), ahora)!;
     expect(debeRenovarse(recien, ahora)).toBe(false);
     expect(debeRenovarse(recien, ahora + 5 * 3600 * 1000)).toBe(true);
-    // Sin renovar, a las 12 h vence.
-    expect(leerSesion(firmarSesion("scanner", 1, ahora), ahora + SESSION_MS + 1)).toBeNull();
+    expect(leerSesion(firmarSesion("admin", 1, ahora), ahora + SESSION_MS + 1)).toBeNull();
+  });
+
+  it("la de la puerta dura 30 días: pone el PIN una vez y le sirve para todas las fiestas", () => {
+    const ahora = Date.now();
+    const v = firmarSesion("scanner", 1, ahora);
+    expect(leerSesion(v, ahora + 20 * 24 * 3600 * 1000)).not.toBeNull();
+    expect(leerSesion(v, ahora + SESION_PUERTA_MS + 1)).toBeNull();
+    expect(debeRenovarse(leerSesion(v, ahora)!, ahora + 5 * 3600 * 1000)).toBe(true);
   });
 });

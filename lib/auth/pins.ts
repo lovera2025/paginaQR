@@ -5,8 +5,16 @@ import type { AuthRole } from "@/lib/auth/cookies";
 export interface AppPins {
   adminPin: string;
   scannerPin: string;
+  /** Revisión de las sesiones del organizador (sube al cambiar los dos PIN). */
   pinRevision: number;
+  /** Revisión de las sesiones de la puerta (sube al cambiar el PIN de puerta). */
+  scannerRevision: number;
   storedInDb: boolean;
+}
+
+/** Contra qué revisión se compara una sesión: la puerta tiene la suya. */
+export function revisionDelRol(role: AuthRole, pins: Pick<AppPins, "pinRevision" | "scannerRevision">): number {
+  return role === "scanner" ? pins.scannerRevision : pins.pinRevision;
 }
 
 export interface ChangePinsInput {
@@ -15,12 +23,7 @@ export interface ChangePinsInput {
   pinScannerNuevo: string;
 }
 
-interface MockPinsStore {
-  adminPin: string;
-  scannerPin: string;
-  pinRevision: number;
-  storedInDb: boolean;
-}
+type MockPinsStore = AppPins;
 
 declare global {
   // eslint-disable-next-line no-var
@@ -48,6 +51,7 @@ function getMockPinsStore(): MockPinsStore {
       adminPin: getAdminPin(),
       scannerPin: getScannerPin(),
       pinRevision: 0,
+      scannerRevision: 0,
       storedInDb: false,
     };
   }
@@ -103,12 +107,13 @@ async function leerPinsDeLaBase(
   cache: { pins: AppPins; at: number } | undefined,
   now: number
 ): Promise<AppPins> {
-  let fila: { admin_pin: string; scanner_pin: string; pin_revision: number } | null = null;
+  let fila: { admin_pin: string; scanner_pin: string; pin_revision: number; scanner_revision?: number | null } | null = null;
   let fallo = false;
   try {
     const { data, error } = await client
       .from("app_pins")
-      .select("admin_pin, scanner_pin, pin_revision")
+      // "*": si la columna scanner_revision todavía no existe, la lectura igual anda.
+      .select("*")
       .eq("id", "default")
       .maybeSingle();
     fallo = Boolean(error);
@@ -124,7 +129,13 @@ async function leerPinsDeLaBase(
 
   // Sin fila todavía (base recién creada): valen los del env.
   const pins: AppPins = fila
-    ? { adminPin: fila.admin_pin, scannerPin: fila.scanner_pin, pinRevision: fila.pin_revision, storedInDb: true }
+    ? {
+        adminPin: fila.admin_pin,
+        scannerPin: fila.scanner_pin,
+        pinRevision: fila.pin_revision,
+        scannerRevision: fila.scanner_revision ?? fila.pin_revision,
+        storedInDb: true,
+      }
     : getAppPinsFromEnv();
   global.__pinsCache = { pins, at: now };
   return pins;
@@ -135,6 +146,7 @@ function getAppPinsFromEnv(): AppPins {
     adminPin: getAdminPin(),
     scannerPin: getScannerPin(),
     pinRevision: 0,
+    scannerRevision: 0,
     storedInDb: false,
   };
 }
@@ -176,6 +188,8 @@ export async function changeAppPins(
     if (!client) return { error: "Supabase no disponible" };
 
     const nextRevision = current.storedInDb ? current.pinRevision + 1 : 1;
+    // Cambiar los dos PIN cierra también las sesiones de la puerta.
+    const nextScanner = current.storedInDb ? current.scannerRevision + 1 : 1;
 
     if (current.storedInDb) {
       const { error } = await client
@@ -184,6 +198,7 @@ export async function changeAppPins(
           admin_pin: input.pinAdminNuevo,
           scanner_pin: input.pinScannerNuevo,
           pin_revision: nextRevision,
+          scanner_revision: nextScanner,
           updated_at: new Date().toISOString(),
         })
         .eq("id", "default");
@@ -195,6 +210,7 @@ export async function changeAppPins(
         admin_pin: input.pinAdminNuevo,
         scanner_pin: input.pinScannerNuevo,
         pin_revision: nextRevision,
+        scanner_revision: nextScanner,
       });
 
       if (error) return { error: error.message };
@@ -208,6 +224,53 @@ export async function changeAppPins(
   store.adminPin = input.pinAdminNuevo;
   store.scannerPin = input.pinScannerNuevo;
   store.pinRevision += 1;
+  store.scannerRevision += 1;
   store.storedInDb = true;
   return { ok: true, pinRevision: store.pinRevision };
+}
+
+/**
+ * Cambia solo el PIN de puerta (pide el del organizador). Se cierran las sesiones de la puerta
+ * y el organizador sigue adentro. Avisarle el PIN nuevo a la puerta lo hace el organizador.
+ */
+export async function changeScannerPin(input: {
+  pinActual: string;
+  pinScannerNuevo: string;
+}): Promise<{ ok: true } | { error: string }> {
+  global.__pinsCache = undefined;
+  const current = await getAppPins();
+  if (input.pinActual !== current.adminPin) return { error: "Tu PIN de organizador no es correcto" };
+
+  const nuevo = input.pinScannerNuevo.trim();
+  if (nuevo.length < 6 || isWeakPin(nuevo)) return { error: "El PIN de puerta debe tener al menos 6 números" };
+  if (nuevo === current.adminPin) return { error: "Tiene que ser distinto de tu PIN de organizador" };
+  if (nuevo === current.scannerPin) return { error: "Es el mismo PIN de puerta que ya está" };
+
+  const nextScanner = current.scannerRevision + 1;
+  if (isSupabaseConfigured()) {
+    const client = createServerClient();
+    if (!client) return { error: "Supabase no disponible" };
+    const { error } = current.storedInDb
+      ? await client
+          .from("app_pins")
+          .update({ scanner_pin: nuevo, scanner_revision: nextScanner, updated_at: new Date().toISOString() })
+          .eq("id", "default")
+      : await client.from("app_pins").insert({
+          id: "default",
+          admin_pin: current.adminPin,
+          scanner_pin: nuevo,
+          // La del organizador queda igual: su sesión sigue valiendo.
+          pin_revision: current.pinRevision,
+          scanner_revision: nextScanner,
+        });
+    if (error) return { error: error.message };
+    global.__pinsCache = undefined;
+    return { ok: true };
+  }
+
+  const store = getMockPinsStore();
+  store.scannerPin = nuevo;
+  store.scannerRevision = nextScanner;
+  store.storedInDb = true;
+  return { ok: true };
 }

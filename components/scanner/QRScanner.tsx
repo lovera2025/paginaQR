@@ -223,27 +223,84 @@ function SinSenal({ onNext }: { onNext: () => void }) {
   );
 }
 
-function ElegirFiesta({ opciones, onElegir }: { opciones: Evento[]; onElegir: (id: string) => void }) {
+function OpcionFiesta({ e, ahora, actual, onElegir }: { e: Evento; ahora: number; actual: boolean; onElegir: (id: string) => void }) {
+  const hoy = esDeHoy(e, ahora);
+  const paso = yaPaso(e, ahora);
   return (
-    <section className="flex min-h-[100dvh] flex-col gap-4 bg-noche px-5 py-8 text-white">
-      <span className="text-[11px] font-semibold tracking-[0.18em] text-oro">HOY HAY {opciones.length} FIESTAS</span>
-      <h1 className="font-display text-2xl font-black">¿En qué fiesta estás?</h1>
-      <p className="-mt-2 text-sm text-white/60">Elegí la de esta puerta. Las entradas de la otra van a dar “Es de otra fiesta”.</p>
-      {opciones.map((e) => (
-        <button
-          key={e.id}
-          type="button"
-          onClick={() => onElegir(e.id)}
-          className="rounded-2xl border border-oro/70 px-4 py-4 text-left active:bg-white/5"
-        >
-          <span className="block font-display text-lg font-bold">{e.nombre}</span>
-          <span className="block text-sm text-white/70">
-            {e.lugar || "Sin predio cargado"} · {horaCorta(e.fecha)} hs
-          </span>
-        </button>
-      ))}
+    <button
+      type="button"
+      onClick={() => onElegir(e.id)}
+      className={`flex items-center gap-3 rounded-2xl border px-3 py-3 text-left active:bg-white/5 ${
+        hoy ? "border-oro bg-oro/10" : "border-white/12"
+      } ${paso ? "opacity-50" : ""}`}
+    >
+      <Flyer evento={e} />
+      <span className="min-w-0 flex-1">
+        <span className="block font-display text-base font-bold leading-snug">{e.nombre}</span>
+        <span className={`block text-xs font-semibold ${hoy ? "text-green-400" : "text-white/60"}`}>
+          {hoy ? "HOY · " : ""}
+          {diaCorto(e.fecha)} · {horaCorta(e.fecha)} hs
+        </span>
+        <span className="block truncate text-xs text-white/60">{e.lugar || "Sin predio cargado"}</span>
+      </span>
+      {actual && <span className="shrink-0 rounded-full bg-white/10 px-2 py-1 text-[10px] font-bold tracking-[0.1em]">ACTUAL</span>}
+    </button>
+  );
+}
+
+/** "¿Qué fiesta vas a escanear?": hoy arriba (en dorado), después las próximas y al final las que pasaron. */
+function ElegirFiesta({
+  eventos,
+  actualId,
+  ahora,
+  onElegir,
+  onVolver,
+}: {
+  eventos: Evento[];
+  actualId: string;
+  ahora: number;
+  onElegir: (id: string) => void;
+  onVolver?: () => void;
+}) {
+  const ordenados = ordenarParaSelector(eventos, ahora);
+  const hoy = ordenados.filter((e) => esDeHoy(e, ahora));
+  const proximas = ordenados.filter((e) => !esDeHoy(e, ahora) && !yaPaso(e, ahora));
+  const pasadas = ordenados.filter((e) => yaPaso(e, ahora));
+  const grupo = (titulo: string, lista: Evento[]) =>
+    lista.length > 0 && (
+      <div className="flex flex-col gap-2">
+        <span className="text-[11px] font-semibold tracking-[0.18em] text-white/50">{titulo}</span>
+        {lista.map((e) => (
+          <OpcionFiesta key={e.id} e={e} ahora={ahora} actual={e.id === actualId} onElegir={onElegir} />
+        ))}
+      </div>
+    );
+  return (
+    <section className="flex min-h-[100dvh] flex-col gap-5 bg-noche px-4 py-6 text-white">
+      <div className="flex items-center gap-3">
+        {onVolver && (
+          <button type="button" onClick={onVolver} aria-label="Volver al scanner" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15">
+            <IconAtras size={18} />
+          </button>
+        )}
+        <h1 className="font-display text-2xl font-black leading-tight">¿Qué fiesta vas a escanear?</h1>
+      </div>
+      <p className="-mt-3 text-sm text-white/60">Elegí la de esta puerta. Las entradas de otra fiesta van a dar “Es de otra fiesta”.</p>
+      {eventos.length === 0 && <p className="text-sm text-amber-300">No hay fiestas cargadas.</p>}
+      {grupo(hoy.length > 1 ? `HOY HAY ${hoy.length} FIESTAS` : "HOY", hoy)}
+      {grupo("PRÓXIMAS", proximas)}
+      {grupo("YA PASARON", pasadas)}
     </section>
   );
+}
+
+function Flyer({ evento, grande = false }: { evento: Evento; grande?: boolean }) {
+  const cls = grande ? "h-[72px] w-[54px]" : "h-14 w-[42px]";
+  if (!evento.flyerUrl) {
+    return <span className={`${cls} shrink-0 rounded-lg`} style={{ backgroundColor: evento.colorSecundario || "#1f1f1f" }} />;
+  }
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={evento.flyerUrl} alt="" className={`${cls} shrink-0 rounded-lg object-cover`} />;
 }
 
 function BuscarEntrada({
@@ -394,7 +451,7 @@ export function QRScanner() {
   const [eventos, setEventos] = useState<Evento[] | null>(null);
   const [cargaSinSenal, setCargaSinSenal] = useState(false);
   const [eventoId, setEventoId] = useState<string>("");
-  const [preguntar, setPreguntar] = useState<Evento[]>([]);
+  const [preguntar, setPreguntar] = useState(false);
   const [result, setResult] = useState<VerifyResult | null>(null);
   const [sinSenal, setSinSenal] = useState(false);
   const [verificando, setVerificando] = useState(false);
@@ -405,7 +462,7 @@ export function QRScanner() {
   const [ahora, setAhora] = useState(() => Date.now());
 
   const evento = eventos?.find((e) => e.id === eventoId) ?? null;
-  const ocupado = Boolean(result) || sinSenal || buscando || preguntar.length > 0;
+  const ocupado = Boolean(result) || sinSenal || buscando || preguntar;
 
   useEffect(() => {
     montado.current = true;
@@ -437,11 +494,12 @@ export function QRScanner() {
           } catch {
             /* ignore */
           }
-          const eleccion = elegirFiesta(lista, guardado, Date.now());
+          const id = elegirFiesta(lista, guardado, Date.now());
           setCargaSinSenal(false);
           setEventos(lista);
-          setPreguntar(eleccion.preguntar);
-          setEventoId(eleccion.id);
+          // La guardada de hoy sigue; si no, la elige quien está en la puerta.
+          if (id) setEventoId(id);
+          else setPreguntar(true);
         })
         .catch(() => {
           if (!activo) return;
@@ -498,14 +556,18 @@ export function QRScanner() {
     };
   }, []);
 
-  // Si quedó abierta una fiesta que ya pasó (scanner abierto de un día para el otro), elegir de nuevo.
+  // Si quedó abierta una fiesta que ya pasó (scanner abierto de un día para el otro), preguntar de nuevo.
   useEffect(() => {
-    if (!eventos || !evento || ocupado) return;
+    if (!evento || ocupado) return;
     if (!yaPaso(evento, ahora)) return;
-    const eleccion = elegirFiesta(eventos, "", ahora);
-    if (eleccion.preguntar.length) setPreguntar(eleccion.preguntar);
-    else if (eleccion.id && eleccion.id !== eventoId) setEventoId(eleccion.id);
-  }, [ahora, eventos, evento, eventoId, ocupado]);
+    processing.current = true;
+    try {
+      scannerRef.current?.pause(true);
+    } catch {
+      /* no estaba escaneando */
+    }
+    setPreguntar(true);
+  }, [ahora, evento, ocupado]);
 
   const pausar = useCallback(() => {
     try {
@@ -701,6 +763,25 @@ export function QRScanner() {
     verificar(ticketId, true);
   };
 
+  const abrirCambiarFiesta = () => {
+    processing.current = true;
+    pausar();
+    setPreguntar(true);
+  };
+
+  const elegirOtraFiesta = (id: string) => {
+    setPreguntar(false);
+    if (id === eventoId) {
+      siguiente();
+      return;
+    }
+    // Otra fiesta: la cámara se vuelve a prender para esa y el contador arranca de cero.
+    processing.current = false;
+    ultimoQr.current = null;
+    setIngresos(0);
+    setEventoId(id);
+  };
+
   // Primer toque: se habilita el sonido (en iPhone el audio solo arranca después de tocar la pantalla).
   const activarSonido = () => {
     if (audioRef.current) {
@@ -715,54 +796,48 @@ export function QRScanner() {
     }
   };
 
-  const eventosOrdenados = eventos ? ordenarParaSelector(eventos, ahora) : [];
   const deHoy = evento ? esDeHoy(evento, ahora) : false;
 
   return (
     <div className="relative min-h-[100dvh] bg-black text-white" onPointerDown={activarSonido}>
       {/* El lector queda montado siempre; los resultados y la búsqueda se superponen. */}
       <div className={ocupado ? "hidden" : "flex min-h-[100dvh] flex-col"}>
-        <header className="flex items-center gap-3 border-b border-white/10 bg-noche px-3 py-3">
-          <Link href="/staff" aria-label="Volver al menú" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15">
-            <IconAtras size={18} />
-          </Link>
-          <div className="flex min-w-0 flex-1 flex-col">
-            {evento ? (
-              <span className={`truncate text-[10px] font-semibold tracking-[0.14em] ${deHoy ? "text-green-400" : "text-amber-300"}`}>
-                {deHoy ? "HOY" : `NO ES HOY · ${diaCorto(evento.fecha)}`}
-                {evento.lugar ? ` · ${evento.lugar.toUpperCase()}` : ""}
-              </span>
-            ) : (
-              <label htmlFor="fiesta-scanner" className="text-[10px] font-semibold tracking-[0.18em] text-white/50">
-                FIESTA
-              </label>
-            )}
-            {eventos === null ? (
-              <span className="text-sm text-white/60">{cargaSinSenal ? "Sin señal. Reintentando…" : "Cargando…"}</span>
-            ) : eventos.length === 0 ? (
-              <span className="text-sm text-amber-300">No hay fiestas cargadas</span>
-            ) : (
-              <select
-                id="fiesta-scanner"
-                aria-label="Fiesta"
-                value={eventoId}
-                onChange={(e) => setEventoId(e.target.value)}
-                className="w-full truncate bg-transparent font-display text-[15px] font-bold text-white outline-none"
+        <header className="flex flex-col gap-2 border-b border-white/10 bg-noche px-3 pb-3 pt-3">
+          <div className="flex items-center gap-2">
+            <Link href="/staff?menu=1" aria-label="Volver al menú" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/15">
+              <IconAtras size={18} />
+            </Link>
+            <span className="flex-1 text-[11px] font-semibold tracking-[0.18em] text-oro">ESTÁS ESCANEANDO</span>
+            <div className="flex shrink-0 items-baseline gap-1.5">
+              <span className="font-display text-xl font-extrabold text-green-400 tabular-nums">{ingresos}</span>
+              <span className="text-[10px] tracking-[0.12em] text-white/50">INGRESOS</span>
+            </div>
+          </div>
+          {eventos === null ? (
+            <p className="px-1 text-sm text-white/60">{cargaSinSenal ? "Sin señal. Reintentando…" : "Cargando fiestas…"}</p>
+          ) : evento ? (
+            <div className="flex items-center gap-3 rounded-2xl border px-3 py-2.5" style={{ borderColor: deHoy ? "#d4a853" : "#f59e0b" }}>
+              <Flyer evento={evento} grande />
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-[17px] font-black leading-snug">{evento.nombre}</p>
+                <p className={`text-xs font-bold ${deHoy ? "text-green-400" : "text-amber-300"}`}>
+                  {deHoy ? "HOY" : "NO ES HOY"} · {diaCorto(evento.fecha)} · {horaCorta(evento.fecha)}
+                </p>
+                <p className="truncate text-xs text-white/70">{evento.lugar || "Sin predio cargado"}</p>
+              </div>
+              <button
+                type="button"
+                onClick={abrirCambiarFiesta}
+                className="shrink-0 self-center rounded-full border border-white/25 px-3 py-2 text-xs font-semibold"
               >
-                {!eventoId && <option value="">Elegí la fiesta</option>}
-                {eventosOrdenados.map((e) => (
-                  <option key={e.id} value={e.id} className="bg-noche">
-                    {diaCorto(e.fecha)} · {e.nombre}
-                    {yaPaso(e, ahora) ? " (ya pasó)" : ""}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-          <div className="flex shrink-0 flex-col items-end">
-            <span className="font-display text-xl font-extrabold text-green-400 tabular-nums">{ingresos}</span>
-            <span className="text-[9px] tracking-[0.14em] text-white/50">INGRESOS</span>
-          </div>
+                Cambiar
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={abrirCambiarFiesta} className="btn-oro h-12 text-sm">
+              Elegir la fiesta
+            </button>
+          )}
         </header>
 
         {evento && !deHoy && (
@@ -801,13 +876,13 @@ export function QRScanner() {
         </div>
       </div>
 
-      {preguntar.length > 0 && (
+      {preguntar && eventos && (
         <ElegirFiesta
-          opciones={preguntar}
-          onElegir={(id) => {
-            setPreguntar([]);
-            setEventoId(id);
-          }}
+          eventos={eventos}
+          actualId={eventoId}
+          ahora={ahora}
+          onElegir={elegirOtraFiesta}
+          onVolver={evento && !yaPaso(evento, ahora) ? () => elegirOtraFiesta(eventoId) : undefined}
         />
       )}
       {buscando && evento && <BuscarEntrada evento={evento} onCerrar={cerrarBusqueda} onMarcar={marcarDesdeBusqueda} />}

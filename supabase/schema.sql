@@ -112,6 +112,8 @@ CREATE TABLE IF NOT EXISTS app_pins (
   admin_pin TEXT NOT NULL,
   scanner_pin TEXT NOT NULL,
   pin_revision INT NOT NULL DEFAULT 1,
+  -- Revisión propia de la puerta: cambiar solo el PIN de puerta no saca al organizador.
+  scanner_revision INT NOT NULL DEFAULT 1,
   updated_at TIMESTAMPTZ DEFAULT now()
 );
 

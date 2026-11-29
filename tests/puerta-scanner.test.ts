@@ -23,37 +23,23 @@ const FIESTAS = [
 const t = (iso: string) => new Date(iso).getTime();
 
 describe("el scanner abre en la fiesta correcta", () => {
-  it("el día después ya no queda la fiesta de ayer (6/12 → 7/12)", () => {
-    const r = elegirFiesta(FIESTAS, "la-rotonda", t("2026-12-07T19:00:00-03:00"));
-    expect(r).toEqual({ id: "guemes", preguntar: [] });
+  it("si la fiesta guardada es de hoy, sigue en esa sin preguntar", () => {
+    expect(elegirFiesta(FIESTAS, "guemes", t("2026-12-07T09:00:00-03:00"))).toBe("guemes");
+    expect(elegirFiesta(FIESTAS, "buena-vista", t("2026-12-12T23:00:00-03:00"))).toBe("buena-vista");
   });
 
-  it("de madrugada sigue siendo la fiesta de la noche", () => {
-    expect(elegirFiesta(FIESTAS, "", t("2026-12-07T03:30:00-03:00")).id).toBe("la-rotonda");
+  it("de madrugada sigue la fiesta de la noche", () => {
+    expect(elegirFiesta(FIESTAS, "la-rotonda", t("2026-12-07T03:30:00-03:00"))).toBe("la-rotonda");
   });
 
-  it("a la mañana del día de la fiesta ya es 'hoy'", () => {
-    expect(elegirFiesta(FIESTAS, "pinaroli", t("2026-12-07T09:00:00-03:00")).id).toBe("guemes");
+  it("al día siguiente ya no queda la de ayer: pregunta (6/12 → 7/12)", () => {
+    expect(elegirFiesta(FIESTAS, "la-rotonda", t("2026-12-07T19:00:00-03:00"))).toBeNull();
   });
 
-  it("de madrugada, con otra fiesta ese mismo día, sigue la que está en curso", () => {
-    // 7/12 02:00: La Rotonda (6/12) sigue; Güemes es a la noche.
-    expect(elegirFiesta(FIESTAS, "", t("2026-12-07T02:00:00-03:00"))).toEqual({ id: "la-rotonda", preguntar: [] });
-  });
-
-  it("si hoy hay dos fiestas, pregunta en cuál estás", () => {
-    const r = elegirFiesta(FIESTAS, "guemes", t("2026-12-12T20:00:00-03:00"));
-    expect(r.id).toBe("");
-    expect(r.preguntar.map((e) => e.id)).toEqual(["gregoria", "buena-vista"]);
-  });
-
-  it("si ya eligió una de las dos de hoy, la respeta", () => {
-    expect(elegirFiesta(FIESTAS, "buena-vista", t("2026-12-12T23:00:00-03:00"))).toEqual({ id: "buena-vista", preguntar: [] });
-  });
-
-  it("un día sin fiesta: la guardada si no pasó, si no la próxima", () => {
-    expect(elegirFiesta(FIESTAS, "torrent", t("2026-12-02T12:00:00-03:00")).id).toBe("torrent");
-    expect(elegirFiesta(FIESTAS, "pinaroli", t("2026-12-09T12:00:00-03:00")).id).toBe("gregoria");
+  it("un celular nuevo o una fiesta guardada que no es hoy: pregunta", () => {
+    expect(elegirFiesta(FIESTAS, "", t("2026-12-12T20:00:00-03:00"))).toBeNull();
+    expect(elegirFiesta(FIESTAS, "torrent", t("2026-12-12T20:00:00-03:00"))).toBeNull();
+    expect(elegirFiesta(FIESTAS, "no-existe", t("2026-12-04T20:00:00-03:00"))).toBeNull();
   });
 
   it("el selector muestra hoy, después las próximas y al final las que pasaron", () => {

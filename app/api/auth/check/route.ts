@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { clearAuthCookie, getAuthSession, renovarSesion } from "@/lib/auth/cookies";
-import { getAppPins } from "@/lib/auth/pins";
+import { getAppPins, revisionDelRol } from "@/lib/auth/pins";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,7 @@ export async function GET() {
     // Corte de la base: no se cierra la sesión de nadie, se vuelve a preguntar después.
     return NextResponse.json({ error: "Sin conexión con la base" }, { status: 503 });
   }
-  if (session.pinRevision !== pins.pinRevision) {
+  if (session.pinRevision !== revisionDelRol(session.role, pins)) {
     clearAuthCookie();
     return NextResponse.json({ role: null, stale: true });
   }

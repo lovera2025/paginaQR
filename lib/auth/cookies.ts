@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
-import { getAppPins } from "@/lib/auth/pins";
-import { debeRenovarse, firmarSesion, leerSesion, SESSION_MS, type AuthRole, type AuthSession } from "@/lib/auth/session";
+import { getAppPins, revisionDelRol } from "@/lib/auth/pins";
+import { debeRenovarse, duracionSesion, firmarSesion, leerSesion, type AuthRole, type AuthSession } from "@/lib/auth/session";
 
 export type { AuthRole, AuthSession } from "@/lib/auth/session";
 
@@ -12,7 +12,7 @@ export function setAuthCookie(role: AuthRole, pinRevision: number) {
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: SESSION_MS / 1000,
+    maxAge: duracionSesion(role) / 1000,
   });
 }
 
@@ -29,7 +29,7 @@ export async function isSessionValid(): Promise<boolean> {
   const session = getAuthSession();
   if (!session) return false;
   const pins = await getAppPins();
-  return session.pinRevision === pins.pinRevision;
+  return session.pinRevision === revisionDelRol(session.role, pins);
 }
 
 /**
@@ -41,7 +41,8 @@ export async function sesionCon(role: AuthRole): Promise<AuthSession | null> {
   if (!session) return null;
 
   const pins = await getAppPins();
-  if (session.pinRevision !== pins.pinRevision) return null;
+  // La puerta tiene su propia revisión: cambiar solo el PIN de puerta no saca al organizador.
+  if (session.pinRevision !== revisionDelRol(session.role, pins)) return null;
 
   if (role === "admin") return session.role === "admin" ? session : null;
   return session.role === "scanner" || session.role === "admin" ? session : null;

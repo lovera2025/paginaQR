@@ -41,29 +41,15 @@ export function fiestasDeHoy<T extends FiestaPuerta>(lista: T[], ahora: number):
 }
 
 /**
- * Qué fiesta abre el scanner. Antes recordaba la última elegida aunque fuera de otro día:
- * el 7/12 abría en la del 6/12 y todas las entradas daban "otra fiesta".
- * - La guardada, si es de hoy.
- * - Si hay una sola en curso (de madrugada sigue la de la noche anterior), esa.
- * - Si hoy hay una sola, esa; si hay dos o más (12/12 y 19/12), hay que preguntar (`preguntar`).
- * - Si hoy no hay ninguna: la guardada si todavía no pasó; si no, la próxima.
+ * Qué fiesta abre el scanner (null = preguntar "¿Qué fiesta vas a escanear?").
+ * Antes recordaba la última elegida aunque fuera de otro día: el 7/12 abría en la del 6/12
+ * y todas las entradas daban "otra fiesta". Ahora:
+ * - La guardada en el celular, si es de hoy (o de anoche y sigue en curso): no pregunta de nuevo.
+ * - Si no, se pregunta siempre: la elige quien está en la puerta.
  */
-export function elegirFiesta<T extends FiestaPuerta>(
-  lista: T[],
-  guardadaId: string,
-  ahora: number
-): { id: string; preguntar: T[] } {
-  const hoy = fiestasDeHoy(lista, ahora);
-  if (hoy.some((e) => e.id === guardadaId)) return { id: guardadaId, preguntar: [] };
-  const curso = hoy.filter((e) => enCurso(e, ahora));
-  const candidatas = curso.length ? curso : hoy;
-  if (candidatas.length === 1) return { id: candidatas[0].id, preguntar: [] };
-  if (candidatas.length > 1) return { id: "", preguntar: candidatas };
-
+export function elegirFiesta<T extends FiestaPuerta>(lista: T[], guardadaId: string, ahora: number): string | null {
   const guardada = lista.find((e) => e.id === guardadaId);
-  if (guardada && !yaPaso(guardada, ahora)) return { id: guardada.id, preguntar: [] };
-  const proxima = lista.filter((e) => inicio(e) > ahora).sort((a, b) => inicio(a) - inicio(b))[0];
-  return { id: proxima?.id ?? lista[0]?.id ?? "", preguntar: [] };
+  return guardada && esDeHoy(guardada, ahora) ? guardada.id : null;
 }
 
 /** Orden del selector: las de hoy, después las próximas y al final las que ya pasaron. */
