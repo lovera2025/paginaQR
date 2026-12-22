@@ -1,3 +1,4 @@
+import { esDeOficina, rangos } from "@/lib/entradas/oficina";
 import { montoDevuelto } from "@/lib/entradas/tipos";
 import { formatFechaCorta } from "@/lib/utils";
 import type { Evento, Orden } from "@/types";
@@ -20,7 +21,9 @@ function celda(valor: string | number | null | undefined): string {
  * Compras en formato CSV para abrir con Excel (separador ";", como lo espera Excel en español).
  * Sirve de respaldo propio: la base gratis no guarda copias de seguridad automáticas.
  */
-export function comprasACsv(filas: { evento: Pick<Evento, "nombre">; orden: Orden }[]): string {
+export function comprasACsv(
+  filas: { evento: Pick<Evento, "nombre">; orden: Orden; caja?: string; talonarios?: number[] }[]
+): string {
   const encabezado = [
     "Fecha",
     "Fiesta",
@@ -37,8 +40,11 @@ export function comprasACsv(filas: { evento: Pick<Evento, "nombre">; orden: Orde
     "Numero de pago",
     "Cobro",
     "Codigo de compra",
+    "Origen",
+    "Caja",
+    "Talonario",
   ];
-  const lineas = filas.map(({ evento, orden: o }) =>
+  const lineas = filas.map(({ evento, orden: o, caja, talonarios }) =>
     [
       formatFechaCorta(o.createdAt),
       evento.nombre,
@@ -59,6 +65,9 @@ export function comprasACsv(filas: { evento: Pick<Evento, "nombre">; orden: Orde
       o.paymentId ?? "",
       o.modoPago === "produccion" ? "Real" : o.modoPago ? "Prueba" : "",
       o.id.slice(0, 8),
+      o.origen === "contrato" ? "Oficina: entrega" : o.origen === "mostrador" ? "Oficina: venta" : "Web",
+      esDeOficina(o) ? (caja ?? "") : "",
+      talonarios?.length ? rangos(talonarios) : "",
     ]
       .map(celda)
       .join(";")

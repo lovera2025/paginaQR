@@ -7,7 +7,7 @@ import { crearLimite, ipDe } from "@/lib/limite";
 
 /**
  * Login staff con un solo PIN: si coincide con el de admin entra como jefe,
- * si coincide con el de scanner entra como puerta.
+ * si coincide con el de scanner entra como puerta y con el de oficina, a la caja de oficina.
  * (Compatibilidad: si viene `role`, solo valida ese rol.)
  */
 // Límite de intentos fallidos por IP: 8 cada 10 minutos (frena probar PINs a lo bruto).
@@ -39,7 +39,8 @@ export async function POST(request: Request) {
   const prod = getAppMode() === "production";
   const adminValido = !(prod && isWeakPin(pins.adminPin));
   const scannerValido = !(prod && isWeakPin(pins.scannerPin));
-  if (!adminValido && !scannerValido) {
+  const oficinaValido = pins.oficinaPin !== "" && !(prod && isWeakPin(pins.oficinaPin));
+  if (!adminValido && !scannerValido && !oficinaValido) {
     return NextResponse.json(
       {
         // Para quien administra: los PIN se definen en Panel → Seguridad (desde la compu de prueba la
@@ -51,11 +52,13 @@ export async function POST(request: Request) {
   }
   const esAdmin = adminValido && pinIgual(pin, pins.adminPin);
   const esScanner = scannerValido && pinIgual(pin, pins.scannerPin);
+  const esOficina = oficinaValido && pinIgual(pin, pins.oficinaPin);
   let role: AuthRole | null = null;
   if (body.role === "admin") role = esAdmin ? "admin" : null;
   else if (body.role === "scanner") role = esAdmin ? "admin" : esScanner ? "scanner" : null;
   else if (esAdmin) role = "admin";
   else if (esScanner) role = "scanner";
+  else if (esOficina) role = "oficina";
 
   if (!role) {
     fallos.sumar(ip);

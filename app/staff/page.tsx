@@ -8,7 +8,9 @@ import { IconCandado, IconFlecha } from "@/components/publico/iconos";
 import { MARCA_ISOTIPO } from "@/components/publico/Marca";
 import { destinoPermitido } from "@/lib/auth/destino";
 
-type Rol = "admin" | "scanner";
+type Rol = "admin" | "scanner" | "oficina";
+
+const ETIQUETA_ROL: Record<Rol, string> = { admin: "JEFE", scanner: "PUERTA", oficina: "OFICINA" };
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -84,7 +86,7 @@ function PinPad({ onLogin, aviso }: { onLogin: (rol: Rol) => void; aviso: string
           <IconCandado size={24} />
         </span>
         <h1 className="mt-1 font-display text-[22px] font-extrabold">Login/Staff</h1>
-        <p className="text-[13px] text-white/60">Ingresá tu PIN. Según el PIN entrás al panel o al scanner.</p>
+        <p className="text-[13px] text-white/60">Ingresá tu PIN. Según el PIN entrás al panel, a la oficina o al scanner.</p>
       </div>
 
       {aviso && <p className="rounded-xl bg-amber-400/10 px-4 py-2.5 text-center text-xs text-amber-200">{aviso}</p>}
@@ -146,7 +148,7 @@ function PinPad({ onLogin, aviso }: { onLogin: (rol: Rol) => void; aviso: string
           {enviando ? "…" : <IconFlecha size={22} />}
         </button>
       </div>
-      <p className="text-center text-[11px] text-white/40">Con el PIN de puerta quedás adentro 30 días en este teléfono; con el del organizador, 12 horas.</p>
+      <p className="text-center text-[11px] text-white/40">Con el PIN de puerta quedás adentro 30 días en este teléfono; con el del organizador o el de oficina, 12 horas.</p>
     </div>
   );
 }
@@ -207,7 +209,7 @@ function Hub({ rol, onLogout }: { rol: Rol; onLogout: () => void }) {
       <div className="flex items-center justify-between">
         <MarcaStaff />
         <span className="rounded-full border border-oro/50 bg-oro/15 px-3 py-1.5 font-display text-[10px] font-extrabold tracking-[0.14em] text-oro-claro">
-          {rol === "admin" ? "JEFE" : "PUERTA"}
+          {ETIQUETA_ROL[rol]}
         </span>
       </div>
       <div className="mt-2">
@@ -232,6 +234,25 @@ function Hub({ rol, onLogout }: { rol: Rol; onLogout: () => void }) {
         </Link>
       )}
 
+      {rol !== "scanner" && (
+        <Link
+          href="/oficina"
+          className="flex items-center gap-4 rounded-[22px] border border-white/12 bg-white/[0.04] p-5 transition hover:border-white/30"
+        >
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/10">
+            <svg aria-hidden width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 9h18v11H3zM7 9V4h10v5M8 14h8" />
+            </svg>
+          </span>
+          <span className="flex flex-1 flex-col gap-0.5">
+            <span className="font-display text-lg font-extrabold">Oficina</span>
+            <span className="text-xs text-white/65">Abrir caja, entregar y vender entradas</span>
+          </span>
+          <IconFlecha className="text-white/50" />
+        </Link>
+      )}
+
+      {rol !== "oficina" && (
       <Link
         href="/scanner"
         className="flex items-center gap-4 rounded-[22px] border border-white/12 bg-white/[0.04] p-5 transition hover:border-white/30"
@@ -247,6 +268,7 @@ function Hub({ rol, onLogout }: { rol: Rol; onLogout: () => void }) {
         </span>
         <IconFlecha className="text-white/50" />
       </Link>
+      )}
 
       <div className="mt-4 flex flex-col gap-3">
         <InstalarApp />
@@ -276,8 +298,9 @@ function StaffContent() {
 
   const entrar = useCallback(
     (r: Rol) => {
-      // La puerta solo tiene el scanner: entra directo (también la app instalada, que abre en /staff).
-      const destino = destinoPermitido(next, r) ?? (r === "scanner" && !verMenu ? "/scanner" : null);
+      // La puerta y la oficina tienen una sola pantalla: entran directo (también la app instalada, que abre en /staff).
+      const directo = r === "scanner" ? "/scanner" : r === "oficina" ? "/oficina" : null;
+      const destino = destinoPermitido(next, r) ?? (verMenu ? null : directo);
       if (destino) router.replace(destino);
       else setRol(r);
     },
@@ -289,7 +312,7 @@ function StaffContent() {
       .then((r) => r.json())
       .then((d) => {
         if (d.stale) setAviso("El PIN fue cambiado. Ingresá con el PIN nuevo.");
-        if (d.role === "admin" || d.role === "scanner") entrar(d.role);
+        if (d.role === "admin" || d.role === "scanner" || d.role === "oficina") entrar(d.role);
         else setRol(null);
       })
       .catch(() => setRol(null));

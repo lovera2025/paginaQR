@@ -71,6 +71,10 @@ export interface OrdenRow {
   comprador_nacimiento?: string | null;
   pagos_talo?: string[] | null;
   monto_recibido?: number | string | null;
+  /** Columnas de la migración 2026_12_oficina.sql. */
+  origen?: string | null;
+  entrega_id?: string | null;
+  caja_id?: string | null;
 }
 
 export interface TicketRow {
@@ -91,6 +95,18 @@ export interface TicketRow {
   motivo_cancelacion: string | null;
   reembolsado: boolean | null;
   created_at: string;
+  /** Columnas de la migración 2026_12_oficina.sql. */
+  talonario?: number | null;
+  anulada_caja_id?: string | null;
+}
+
+export interface CajaRow {
+  id: string;
+  evento_id: string;
+  nombre: string;
+  uso: string;
+  abierta_at: string;
+  cerrada_at: string | null;
 }
 
 export interface ActivityRow {

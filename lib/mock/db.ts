@@ -19,6 +19,7 @@ import type {
   ActivityLog,
   AdminStats,
   Branding,
+  Caja,
   EntradaPuerta,
   Evento,
   EventoCatalogo,
@@ -42,6 +43,7 @@ interface MockStore {
   tickets: Ticket[];
   activity: ActivityLog[];
   branding: Branding;
+  cajas: Caja[];
 }
 
 declare global {
@@ -49,7 +51,7 @@ declare global {
   var __mockStoreV2: MockStore | undefined;
 }
 
-function getStore(): MockStore {
+export function getStore(): MockStore {
   if (!global.__mockStoreV2) {
     const seed = buildSeed();
     global.__mockStoreV2 = {
@@ -59,6 +61,7 @@ function getStore(): MockStore {
       tickets: [],
       activity: [],
       branding: { ...SEED_BRANDING },
+      cajas: [],
     };
   }
   return global.__mockStoreV2;
@@ -81,6 +84,11 @@ function porFecha(a: Evento, b: Evento) {
 
 function ticketsDe(eventoId: string): Ticket[] {
   return getStore().tickets.filter((t) => t.eventoId === eventoId);
+}
+
+/** Las que ocupan el cupo online: las de oficina no (como las de papel). */
+function ticketsOnline(eventoId: string): Ticket[] {
+  return ticketsDe(eventoId).filter((t) => t.talonario == null);
 }
 
 function reservasDe(eventoId: string, now: Date) {
@@ -117,7 +125,7 @@ export function getCatalogo(): EventoCatalogo[] {
     buildCatalogo(
       ev,
       store.tipos.filter((t) => t.eventoId === ev.id),
-      ticketsDe(ev.id),
+      ticketsOnline(ev.id),
       now,
       reservasDe(ev.id, now)
     )
@@ -131,7 +139,7 @@ export function getEventoCatalogo(eventoId: string): EventoCatalogo | null {
   return buildCatalogo(
     ev,
     getStore().tipos.filter((t) => t.eventoId === ev.id),
-    ticketsDe(ev.id),
+    ticketsOnline(ev.id),
     now,
     reservasDe(ev.id, now)
   );
@@ -163,7 +171,7 @@ export function getTiposDisponibles(eventoId: string): TipoEntradaDisponible[] {
   const ev = getEventoById(eventoId);
   if (!ev) return [];
   const now = new Date();
-  return evaluarTipos(ev, getTiposByEvento(eventoId), ticketsDe(eventoId), now, reservasDe(eventoId, now));
+  return evaluarTipos(ev, getTiposByEvento(eventoId), ticketsOnline(eventoId), now, reservasDe(eventoId, now));
 }
 
 export function getTipoById(tipoId: string): TipoEntrada | null {
@@ -374,7 +382,7 @@ export async function approveOrden(
 
   const evento = getEventoById(orden.eventoId);
   if (!evento) return { error: "Fiesta no encontrada" };
-  const tickets = ticketsDe(evento.id).filter((t) => !t.cancelado);
+  const tickets = ticketsOnline(evento.id).filter((t) => !t.cancelado);
   if (tickets.length + orden.cantidad > evento.capacidad) return { error: "Capacidad agotada", sinCupo: true };
 
   const tipo = orden.tipoEntradaId ? getTipoById(orden.tipoEntradaId) : null;
@@ -512,6 +520,7 @@ export function anularTickets(input: {
   ticketIds: string[];
   motivo: string;
   devolverPlata: boolean;
+  cajaId?: string;
 }): { orden: Orden; tickets: Ticket[]; monto: number } | { error: string } {
   const orden = getOrden(input.ordenId);
   if (!orden) return { error: "Compra no encontrada" };
@@ -529,6 +538,7 @@ export function anularTickets(input: {
     t.canceladoAt = now;
     t.motivoCancelacion = `Anulación: ${motivo}`;
     t.reembolsado = input.devolverPlata;
+    if (input.cajaId) t.anuladaCajaId = input.cajaId;
   }
   const monto = input.devolverPlata ? prep.monto : 0;
   orden.montoReembolsado += monto;
@@ -732,5 +742,6 @@ export function buscarEntradasPuerta(eventoId: string, q: string): EntradaPuerta
       usado: t.usado,
       usadoAt: t.usadoAt,
       cancelado: t.cancelado,
+      talonario: t.talonario ?? null,
     }));
 }

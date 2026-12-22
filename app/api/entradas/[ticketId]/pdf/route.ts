@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getBranding, getEventoById, getOrden, getTicket } from "@/lib/db";
+import { nombreArchivoEntrega } from "@/lib/entradas/oficina";
 import { buildTicketPdf, nombreArchivoPdf } from "@/lib/pdf/ticket";
 
 export const dynamic = "force-dynamic";
@@ -29,10 +30,14 @@ export async function GET(request: Request, { params }: { params: { ticketId: st
 
   // ?ver=1 lo abre en pantalla (sirve en navegadores donde la descarga no anda).
   const inline = new URL(request.url).searchParams.get("ver") === "1";
+  const archivo =
+    ticket.talonario != null
+      ? nombreArchivoEntrega(ticket.compradorNombre, [ticket])
+      : nombreArchivoPdf(evento, `${ticket.numeroEntrada}-de-${ticket.totalEntradas}`);
   return new NextResponse(Buffer.from(pdf), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${nombreArchivoPdf(evento, `${ticket.numeroEntrada}-de-${ticket.totalEntradas}`)}"`,
+      "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${archivo}"`,
       "Cache-Control": "private, no-store",
     },
   });

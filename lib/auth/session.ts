@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-export type AuthRole = "admin" | "scanner";
+/** admin = organizador (todo); scanner = puerta; oficina = caja de oficina. */
+export type AuthRole = "admin" | "scanner" | "oficina";
 
 export interface AuthSession {
   role: AuthRole;
@@ -9,7 +10,7 @@ export interface AuthSession {
   exp: number;
 }
 
-/** Sesión del organizador (panel): 12 h. */
+/** Sesión del organizador (panel) y de la oficina: 12 h. */
 export const SESSION_MS = 12 * 60 * 60 * 1000;
 /**
  * Sesión de la puerta: 30 días. El de la puerta pone el PIN una vez y le sirve para todas las
@@ -60,7 +61,7 @@ export function leerSesion(value: string | undefined, now = Date.now(), secret =
   const partes = value.split(":");
   if (partes.length !== 4) return null;
   const [role, revStr, expStr, sig] = partes;
-  if (role !== "admin" && role !== "scanner") return null;
+  if (role !== "admin" && role !== "scanner" && role !== "oficina") return null;
   const pinRevision = Number(revStr);
   const exp = Number(expStr);
   if (!Number.isInteger(pinRevision) || !Number.isFinite(exp)) return null;

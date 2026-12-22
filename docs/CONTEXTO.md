@@ -1,8 +1,33 @@
 # PaginaQR / Junior Eventos — Contexto del proyecto
 
 > Documento de referencia para continuar el desarrollo en cualquier chat/sesión.
-> Última actualización: **29 noviembre 2026** — Puerta reforzada antes de la primera fiesta (Pinaroli, 4/12): servidores en São Paulo, verificación en un solo viaje a la base, scanner que no se traba sin señal, abre en la fiesta de hoy y busca por DNI o nombre. Ver **Sesión 29 nov**.
-> **Para retomar en un chat nuevo:** "leé `docs/CONTEXTO.md` y seguimos con lo pendiente" → ir a **Sesión 29 nov** → "Qué falta".
+> Última actualización: **21 diciembre 2026** — Caja de oficina: entregar y vender entradas con QR y número de talonario (se acabaron las de papel del Mariano Loza, 26/12). Ver **Sesión 21 dic**.
+> **Para retomar en un chat nuevo:** "leé `docs/CONTEXTO.md` y seguimos con lo pendiente" → ir a **Sesión 21 dic** → "Qué falta".
+
+## Sesión 21 dic — caja de oficina ("no hay más entradas físicas")
+
+### Qué hace
+- **Cajas** (`/oficina` o Panel → Oficina): cada persona abre la suya con su nombre y para qué es (entregar / vender / las dos). Varias a la vez; no dos abiertas con el mismo nombre. Al cerrar muestra el total a rendir. Una de otro día hay que cerrarla para seguir.
+- **Entrega a alumno (contrato):** Mesa de egresados, Bonificada y Anticipada, hasta 10 de cada una; en cada tipo "Corresponde, sin cargo" o "Se cobra" con precio editable (vienen puestos: sin cargo, $5.000 y $10.000). **Venta de anticipada:** aparte, con comprador y precio.
+- **Talonario:** cada tipo tiene su numeración por fiesta. El número lo escribe quien atiende, después se sugiere el siguiente y siempre se puede cambiar. Repetido: avisa a quién se le dio. Se puede corregir después (queda en Actividad; el QR no cambia).
+- **Un solo QR por persona** → `/entrega/<id>`: el PDF baja solo (una vez por celular; en iPhone hay que aceptar) y se abre sin internet. También "Descargar PDF" desde la oficina, WhatsApp y copiar link.
+- **Historial** por día y por caja, con buscador, anular (la plata se resta de la caja que la devuelve, en el día en que se devuelve) y corregir número. Los nombres van siempre en mayúsculas.
+- **No ocupan el cupo online** ni se suman a lo recaudado en la web: en Resumen van aparte. En la puerta se leen igual que siempre y muestran el tipo y el número.
+- **PIN de oficina** (Panel → Seguridad → Caja de oficina): solo abre la oficina.
+
+### Cómo está hecho
+- Reglas en la base (`supabase/migrations/2026_12_oficina.sql`): tabla `cajas`; `ordenes.origen/entrega_id/caja_id`; `tickets.talonario/anulada_caja_id`; índice único fiesta + tipo + número (entradas no anuladas); funciones `emitir_entrega_oficina` (todo o nada, un doble clic no duplica), `corregir_talonario` y `estado_oficina` (lo que se consulta cada 3 s).
+- Una entrega = una compra por tipo unidas por `entrega_id`, sin `tipo_entrada_id`. Una entrada es de oficina si tiene `talonario`.
+- Código: `lib/entradas/oficina.ts` (reglas y totales), `lib/{mock,supabase}/oficina.ts`, `components/oficina/*`, `components/entrega/*`, `components/entradas/EntradaOficinaCard.tsx`, `lib/pdf/ticket.ts` (`paginaOficina`). Encabezados livianos de los flyers en `public/flyers/encabezado/`.
+- **Sandbox:** `npm run sandbox` → todo en memoria, sin tocar la base real; el QR usa la IP de la PC para probar con un celular en la misma WiFi. PIN 1234.
+
+### Aprendido
+- En Windows con Node 24, `npm run build` falla en `/opengraph-image` ("Invalid URL", dentro de `@vercel/og`). Pasa también con el `main` anterior; en Vercel (Linux) no.
+
+### Qué falta
+1. Correr `supabase/migrations/2026_12_oficina.sql` en la base real **antes** de publicar (la portada usa la columna nueva para contar el cupo). `npm run verify:supabase` avisa si falta.
+2. Publicar (merge a `main`) y crear el PIN de oficina si va a atender otra persona.
+3. Prueba en la página real: una de cada tipo, bajar el PDF en un Android y un iPhone, abrirlo en modo avión, pasarlo por el scanner y anularlas.
 
 ## Sesión 29 nov — "que el scanner no se trabe y sea rápido con fila"
 
@@ -35,6 +60,10 @@
   - Tests: `tests/pin-puerta.test.ts`. `npm test` 170/170, lint, tipos y build OK. Probado en el navegador con base en memoria: `/puerta` → PIN de puerta → "¿Qué fiesta…?" → tarjeta grande → Cambiar (ACTUAL y volver) → `/staff` va directo al scanner; Seguridad → Puerta → cambiar solo el PIN: el organizador sigue adentro, el PIN viejo de puerta da 401 y el nuevo entra.
 - Probado en el navegador con base en memoria a 375 px: compra → pago simulado → QR; selector de dos fiestas; HOY; búsqueda por DNI y por nombre sin tildes; Marcar ingreso (verde 2 s, contador); "Sin señal"; respuesta perdida → verde; con **PIN de puerta**: panel, compras, pagos, Excel y cambiar PIN → "No autorizado", solo ve Scanner. **La cámara no se pudo probar** (el navegador integrado no tiene).
 
+### Datos cambiados en la base real (29 nov, pedido del jefe)
+- **Anticipada ($10.000) se corta por semana, el lunes a las 23:59 de la semana de cada fiesta**, y a esa misma hora abre sola la General: Pinaroli, La Rotonda y Güemes → lun 30/11; Gregoria Morales y Buena Vista → lun 7/12; Torrent, Sagrado Corazón y Puerto Viejo → lun 14/12; Mariano Loza → lun 21/12. La General se sigue vendiendo hasta las 00:00 del día de la fiesta (sin cambios).
+- **General a $15.000** en las 9 fiestas (antes $18.000; no había ninguna vendida). Se ve en la web recién cuando abre.
+
 ### Aprendido
 - `supabase-js` (postgrest) **reintenta solo** los GET ante 503/520 (1 s, 2 s, 4 s): en tests usar 500 para simular fallas.
 - En Node 20 (la PC) `supabase-js` pide `WebSocket` al crearse: en tests se simula; Vercel usa Node 24.
@@ -49,7 +78,7 @@
 - **Cambiar los dos PIN**: Seguridad → "Cambiar los dos PIN". Cierra la sesión en **todos** los celulares: no hacerlo en plena fiesta.
 
 ### Qué falta
-1. **Publicar todo junto (el usuario lo pidió así)**: aplicar `2026_12_pin_puerta.sql` en la base real → push → PR → merge a `main` (commits `cef8b70`, `f2b094f`, `e89dd15` y docs). Después confirmar región `gru1` en Vercel, medir `/api/eventos` (antes 1,1 s) y probar `/puerta` en la dirección pública.
+1. ~~Publicar~~ ✅ **Publicado el 29 nov** (PR `lovera2025/paginaQR#4`, merge `f7d69b2`): región `gru1` confirmada, `/api/eventos` 0,40 s (antes 1,1 s), `/puerta` redirige al scanner, rutas de puerta y PIN dan 401 sin sesión, sin errores en Vercel. Migraciones `2026_12_puerta.sql` y `2026_12_pin_puerta.sql` aplicadas en la base real.
 2. **Prueba con la cámara en celulares reales (usuario)**, sin cambiar nada: instalar JE Staff en un Android y un iPhone, entrar con el PIN de puerta, elegir Pinaroli, escanear la entrada de prueba del jefe que **ya está usada** (tiene que dar amarillo con "hace X días") y un QR cualquiera (gris); probar "Buscar por DNI" sin marcar; apagar y prender la pantalla (la cámara tiene que volver sola). En iPhone ver si pide permiso de cámara cada vez que se abre la app instalada.
 3. Decidir qué hacer con la **entrada de Pinaroli marcada como usada** (compra real de MP del 10 nov, Anticipada, escaneada en la prueba del lanzamiento): si es de alguien que va a ir, en la puerta le daría "Ya ingresó".
 4. Lo pendiente de la sesión 18 nov (transferencia real chica del jefe, WhatsApp de contacto, plan de Vercel).

@@ -112,6 +112,8 @@ async function getTicketsDeEventos(eventoIds: string[]): Promise<TicketConteo[]>
       .from("tickets")
       .select("id,evento_id,tipo_entrada_id,cancelado")
       .in("evento_id", eventoIds)
+      // Las de oficina no ocupan el cupo online (como las de papel).
+      .is("talonario", null)
       .order("id")
       .range(desde, hasta)
   );
@@ -741,6 +743,7 @@ export async function buscarEntradasPuerta(eventoId: string, q: string): Promise
       usado: t.usado,
       usadoAt: t.usadoAt,
       cancelado: t.cancelado,
+      talonario: t.talonario ?? null,
     }));
 }
 
@@ -820,6 +823,8 @@ export async function anularTickets(input: {
   ticketIds: string[];
   motivo: string;
   devolverPlata: boolean;
+  /** Caja de oficina que devuelve la plata. */
+  cajaId?: string;
 }): Promise<{ orden: Orden; tickets: Ticket[]; monto: number } | { error: string }> {
   const orden = await getOrden(input.ordenId);
   if (!orden) return { error: "Compra no encontrada" };
@@ -839,6 +844,7 @@ export async function anularTickets(input: {
       cancelado_at: new Date().toISOString(),
       motivo_cancelacion: `Anulación: ${motivo}`,
       reembolsado: input.devolverPlata,
+      ...(input.cajaId ? { anulada_caja_id: input.cajaId } : {}),
     })
     .in(
       "id",

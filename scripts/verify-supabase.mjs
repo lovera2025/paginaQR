@@ -108,6 +108,17 @@ try {
     console.log("✅ Migración de DNI / pagos de Talo aplicada");
   }
 
+  // Caja de oficina (migración 2026_12_oficina.sql). Sin ella la portada no puede contar el cupo.
+  const oficinaRes = await fetch(`${url}/rest/v1/tickets?select=talonario,anulada_caja_id&limit=0`, {
+    headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+  });
+  if (!oficinaRes.ok) {
+    console.log("❌ Falta correr supabase/migrations/2026_12_oficina.sql (caja de oficina)");
+    ok = false;
+  } else {
+    console.log("✅ Migración de caja de oficina aplicada");
+  }
+
   const eventoRes = await fetch(`${url}/rest/v1/eventos?select=slug,estado&order=fecha`, {
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
   });
@@ -124,7 +135,7 @@ try {
 
   // La clave pública NO tiene que poder leer PINs ni credenciales de pago.
   if (anonKey) {
-    for (const t of ["app_pins", "app_payments", "ordenes", "tickets"]) {
+    for (const t of ["app_pins", "app_payments", "ordenes", "tickets", "cajas"]) {
       const r = await fetch(`${url}/rest/v1/${t}?select=*&limit=1`, {
         headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
       });

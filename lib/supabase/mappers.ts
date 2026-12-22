@@ -3,6 +3,7 @@ import { POLITICA_ANULACION_DEFAULT } from "@/lib/mock/seed";
 import type {
   ActivityLog,
   Branding,
+  Caja,
   EntradaEstilo,
   Evento,
   ModoPago,
@@ -15,6 +16,7 @@ import type {
 import type {
   ActivityRow,
   BrandingRow,
+  CajaRow,
   EventoRow,
   OrdenRow,
   TicketRow,
@@ -160,6 +162,9 @@ export function mapOrden(row: OrdenRow): Orden {
     compradorNacimiento: row.comprador_nacimiento ? String(row.comprador_nacimiento).slice(0, 10) : null,
     pagosTalo: Array.isArray(row.pagos_talo) ? row.pagos_talo : [],
     montoRecibido: row.monto_recibido != null ? Number(row.monto_recibido) : null,
+    origen: row.origen === "contrato" || row.origen === "mostrador" ? row.origen : "web",
+    entregaId: row.entrega_id ?? null,
+    cajaId: row.caja_id ?? null,
   };
 }
 
@@ -182,6 +187,19 @@ export function mapTicket(row: TicketRow): Ticket {
     motivoCancelacion: row.motivo_cancelacion,
     reembolsado: row.reembolsado === true,
     createdAt: row.created_at,
+    talonario: row.talonario ?? null,
+    anuladaCajaId: row.anulada_caja_id ?? null,
+  };
+}
+
+export function mapCaja(row: CajaRow): Caja {
+  return {
+    id: row.id,
+    eventoId: row.evento_id,
+    nombre: row.nombre,
+    uso: row.uso === "entregar" || row.uso === "vender" ? row.uso : "ambas",
+    abiertaAt: row.abierta_at,
+    cerradaAt: row.cerrada_at ?? null,
   };
 }
 

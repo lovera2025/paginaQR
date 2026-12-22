@@ -16,6 +16,7 @@ import {
 } from "pdf-lib";
 import { generateQrBuffer } from "@/lib/qr/generate";
 import { BRAND, getEstiloEntrada } from "@/lib/entradas/estilos";
+import { encabezadoEntrada, numeroTalonario, tipoDeOficina, type TipoOficina } from "@/lib/entradas/oficina";
 import { formatFecha } from "@/lib/utils";
 import type { Branding, Evento, Orden, Ticket } from "@/types";
 
@@ -143,6 +144,95 @@ function dibujarCinta(page: PDFPage, texto: string, font: PDFFont, acento: strin
   page.drawText(texto, { x: tx, y: ty, size, font, color: hex(sobre), rotate: degrees(ang) });
 }
 
+const TROQUEL_H = 58;
+
+function centrado(page: PDFPage, texto: string, font: PDFFont, size: number, y: number, color: string, opacity = 1) {
+  const t = fit(texto, font, size, W - 2 * M - 20);
+  page.drawText(t, { x: (W - font.widthOfTextAtSize(t, size)) / 2, y, size, font, color: hex(color), opacity });
+}
+
+function selloEstado(page: PDFPage, ticket: Ticket, font: PDFFont, qx: number, qy: number, qrSize: number) {
+  if (!ticket.usado && !ticket.cancelado) return;
+  const sello = ticket.cancelado ? "ANULADA" : "YA INGRESÓ";
+  const color = ticket.cancelado ? "#dc2626" : "#d97706";
+  page.drawRectangle({ x: qx - 10, y: qy + qrSize / 2 - 14, width: qrSize + 20, height: 28, color: hex(color), opacity: 0.92 });
+  const tw = font.widthOfTextAtSize(safe(sello), 14);
+  page.drawText(safe(sello), { x: (W - tw) / 2, y: qy + qrSize / 2 - 5, size: 14, font, color: rgb(1, 1, 1) });
+}
+
+/** Entrada de oficina: arte del flyer, QR y troquel con el nombre del tipo y el número de talonario. */
+async function paginaOficina(
+  doc: PDFDocument,
+  p: {
+    ticket: Ticket;
+    tipo: TipoOficina;
+    evento: Evento;
+    fondo: string;
+    encabezado: PDFImage | null;
+    logo: PDFImage | null;
+    regular: PDFFont;
+    bold: PDFFont;
+    /** Generada en el sandbox: que nadie la confunda con una real. */
+    prueba: boolean;
+  }
+) {
+  const { ticket, tipo, evento, regular, bold } = p;
+  const page = doc.addPage([W, H]);
+  const ancho = W - 2 * M;
+  page.drawRectangle({ x: 0, y: 0, width: W, height: H, color: hex(BRAND.negro) });
+  page.drawRectangle({ x: M, y: M, width: ancho, height: H - 2 * M, color: hex(p.fondo) });
+
+  let y = H - M - 10;
+  if (p.logo) {
+    const lh = 16;
+    const lw = (p.logo.width / p.logo.height) * lh;
+    page.drawImage(p.logo, { x: (W - lw) / 2, y: y - lh, width: lw, height: lh });
+  } else {
+    centrado(page, "JUNIOR EVENTOS", bold, 10, y - 12, "#ffffff");
+  }
+  y -= 20;
+  const cabH = ancho / 2;
+  if (p.encabezado) {
+    page.drawImage(p.encabezado, { x: M, y: y - cabH, width: ancho, height: cabH });
+  } else {
+    centrado(page, evento.nombre, regular, 10, y - 34, "#ffffff", 0.85);
+    centrado(page, "Recepción", bold, 32, y - 78, "#ffffff");
+    centrado(page, "baile", bold, 18, y - 100, BRAND.dorado);
+  }
+  y -= cabH;
+
+  centrado(page, `${formatFecha(evento.fecha)}${evento.lugar ? ` · ${evento.lugar}` : ""}`, bold, 8.5, y - 8, "#ffffff");
+
+  const qrSize = 110;
+  const qx = (W - qrSize) / 2;
+  const qy = y - 18 - 4 - qrSize;
+  page.drawRectangle({ x: qx - 4, y: qy - 4, width: qrSize + 8, height: qrSize + 8, color: rgb(1, 1, 1) });
+  page.drawImage(await doc.embedPng(await generateQrBuffer(ticket.id)), { x: qx, y: qy, width: qrSize, height: qrSize });
+  selloEstado(page, ticket, bold, qx, qy, qrSize);
+
+  const id = `${ticket.id.slice(0, 4)}-${ticket.id.slice(4, 8)}`.toUpperCase();
+  centrado(page, ticket.compradorNombre, bold, 11, qy - 17, "#ffffff");
+  if (p.prueba) centrado(page, "PRUEBA · NO SIRVE PARA INGRESAR", bold, 8, qy - 28, "#fbbf24");
+  else centrado(page, `Entrada ${ticket.numeroEntrada} de ${ticket.totalEntradas} · vale una sola vez · ID ${id}`, regular, 6.8, qy - 27, "#ffffff", 0.7);
+
+  // Troquel: qué entrada es y su número de talonario.
+  page.drawRectangle({ x: M, y: M, width: ancho, height: TROQUEL_H, color: hex(tipo.color) });
+  page.drawLine({
+    start: { x: M + 6, y: M + TROQUEL_H },
+    end: { x: W - M - 6, y: M + TROQUEL_H },
+    thickness: 1.2,
+    color: hex(p.fondo),
+    dashArray: [4, 3],
+  });
+  page.drawCircle({ x: M, y: M + TROQUEL_H, size: 7, color: hex(BRAND.negro) });
+  page.drawCircle({ x: W - M, y: M + TROQUEL_H, size: 7, color: hex(BRAND.negro) });
+  centrado(page, tipo.linea1, bold, 7.5, M + 44, "#0a0f1a");
+  centrado(page, tipo.linea2, bold, 18, M + 26, "#0a0f1a");
+  centrado(page, numeroTalonario(ticket.talonario ?? 0), bold, 12, M + 10, "#0a0f1a");
+
+  page.drawRectangle({ x: M, y: M, width: ancho, height: H - 2 * M, borderColor: hex(tipo.color), borderWidth: 1.2 });
+}
+
 /** Arma un PDF con una página A6 por entrada (diseño según el tipo). */
 export async function buildTicketPdf(input: {
   evento: Evento;
@@ -155,17 +245,28 @@ export async function buildTicketPdf(input: {
   const doc = await PDFDocument.create();
   doc.setTitle(safe(`Entradas — ${evento.nombre}`));
   doc.setAuthor(safe(branding.nombre || "Junior Eventos"));
-  doc.setSubject(safe(`${orden.cantidad} × ${orden.tipoNombre}`));
+  doc.setSubject(safe(`${tickets.length} × ${hayVariosTipos(tickets) ? "entradas" : orden.tipoNombre}`));
 
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const flyer = await embedImagen(doc, await cargarImagen(evento.flyerUrl, origin));
+  // Las de oficina usan el recorte liviano del flyer: el PDF pesa poco y baja rápido con datos.
+  const hayOficina = tickets.some((t) => tipoDeOficina(t));
+  const hayWeb = tickets.some((t) => !tipoDeOficina(t));
+  const cab = encabezadoEntrada(evento);
+  const encabezado = hayOficina && cab.imagen ? await embedImagen(doc, await cargarImagen(cab.imagen, origin)) : null;
+  const flyer = hayWeb ? await embedImagen(doc, await cargarImagen(evento.flyerUrl, origin)) : null;
   const marca = safe((evento.organizadorNombre || branding.nombre || "Junior Eventos").toUpperCase());
   // Logo oficial (versión clara para el fondo oscuro de la entrada). Si no carga, queda el nombre en texto.
   const esJunior = /junior\s*eventos/i.test(marca);
   const logo = esJunior ? await embedImagen(doc, await cargarImagen("/marca/logo-claro.png", origin)) : null;
 
+  const prueba = orden.modoPago === "simulado" || orden.modoPago === "sandbox";
   for (const ticket of tickets) {
+    const tipo = tipoDeOficina(ticket);
+    if (tipo) {
+      await paginaOficina(doc, { ticket, tipo, evento, fondo: cab.fondo, encabezado, logo, regular, bold, prueba });
+      continue;
+    }
     const est = getEstiloEntrada({
       estilo: ticket.estilo,
       nombre: ticket.tipoNombre,
@@ -281,13 +382,7 @@ export async function buildTicketPdf(input: {
     page.drawRectangle({ x: qx - 4, y: qy - 4, width: qrSize + 8, height: qrSize + 8, color: blanco });
     page.drawImage(qr, { x: qx, y: qy, width: qrSize, height: qrSize });
 
-    if (ticket.usado || ticket.cancelado) {
-      const sello = ticket.cancelado ? "ANULADA" : "YA INGRESÓ";
-      const color = ticket.cancelado ? "#dc2626" : "#d97706";
-      page.drawRectangle({ x: qx - 10, y: qy + qrSize / 2 - 14, width: qrSize + 20, height: 28, color: hex(color), opacity: 0.92, rotate: degrees(0) });
-      const tw = bold.widthOfTextAtSize(safe(sello), 14);
-      page.drawText(safe(sello), { x: (W - tw) / 2, y: qy + qrSize / 2 - 5, size: 14, font: bold, color: blanco });
-    }
+    selloEstado(page, ticket, bold, qx, qy, qrSize);
 
     // Pie
     page.drawText(safe(`Entrada ${ticket.numeroEntrada} de ${ticket.totalEntradas}`), {
@@ -309,6 +404,10 @@ export async function buildTicketPdf(input: {
   }
 
   return doc.save();
+}
+
+function hayVariosTipos(tickets: Ticket[]): boolean {
+  return tickets.some((t) => t.tipoNombre !== tickets[0].tipoNombre);
 }
 
 export function nombreArchivoPdf(evento: Evento, sufijo: string): string {
