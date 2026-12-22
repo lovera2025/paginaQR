@@ -226,8 +226,8 @@ async function paginaOficina(
   });
   page.drawCircle({ x: M, y: M + TROQUEL_H, size: 7, color: hex(BRAND.negro) });
   page.drawCircle({ x: W - M, y: M + TROQUEL_H, size: 7, color: hex(BRAND.negro) });
-  centrado(page, tipo.linea1, bold, 7.5, M + 44, "#0a0f1a");
-  centrado(page, tipo.linea2, bold, 18, M + 26, "#0a0f1a");
+  centrado(page, tipo.linea1, bold, 7.5, M + 47, "#0a0f1a");
+  centrado(page, tipo.linea2, bold, 18, M + 25, "#0a0f1a");
   centrado(page, numeroTalonario(ticket.talonario ?? 0), bold, 12, M + 10, "#0a0f1a");
 
   page.drawRectangle({ x: M, y: M, width: ancho, height: H - 2 * M, borderColor: hex(tipo.color), borderWidth: 1.2 });
