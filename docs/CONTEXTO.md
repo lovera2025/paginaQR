@@ -1,7 +1,7 @@
 # PaginaQR / Junior Eventos — Contexto del proyecto
 
 > Documento de referencia para continuar el desarrollo en cualquier chat/sesión.
-> Última actualización: **21 diciembre 2026** — Caja de oficina: entregar y vender entradas con QR y número de talonario (se acabaron las de papel del Mariano Loza, 26/12). Ver **Sesión 21 dic**.
+> Última actualización: **22 diciembre 2026** — Caja de oficina **publicada** (https://junioreventos.vercel.app/oficina): entregar y vender entradas con QR y número de talonario, porque no quedan físicas de ningún tipo para el Mariano Loza (26/12). Ver **Sesión 21 dic**.
 > **Para retomar en un chat nuevo:** "leé `docs/CONTEXTO.md` y seguimos con lo pendiente" → ir a **Sesión 21 dic** → "Qué falta".
 
 ## Sesión 21 dic — caja de oficina ("no hay más entradas físicas")
@@ -22,13 +22,29 @@
 - Código: `lib/entradas/oficina.ts` (reglas y totales), `lib/{mock,supabase}/oficina.ts`, `components/oficina/*`, `components/entrega/*`, `components/entradas/EntradaOficinaCard.tsx`, `lib/pdf/ticket.ts` (`paginaOficina`). Encabezados livianos de los flyers en `public/flyers/encabezado/`.
 - **Sandbox:** `npm run sandbox` → todo en memoria, sin tocar la base real; el QR usa la IP de la PC para probar con un celular en la misma WiFi. PIN 1234.
 
+### Cómo quedó (publicado)
+- **Base real `junior-eventos`:** migración `2026_12_oficina.sql` aplicada el 21 dic. Las 9 fiestas, 476 compras, 554 entradas y los PIN quedaron idénticos (se comparó una huella antes y después). La clave pública no puede leer `cajas` ni llamar a las funciones nuevas.
+- **Publicado en dos tandas** (merge a `main` desde la rama `entradas-oficina`): la caja completa (`83d973b`) y Egresado VIP + Acompañante + botón de las 8 (`a89015d`, sin cambios en la base). Después de cada una, los precios y cupos de las 9 fiestas en la web quedaron iguales y sin PIN la oficina responde "No autorizado".
+- **Etiquetas y colores del troquel:** Egresado VIP blanco, Acompañante rosa, Mesa de egresados celeste, Bonificada lila, Anticipada dorado. Sin verde, amarillo ni rojo: en el scanner son válida, ya ingresó y anulada.
+
+### Qué se probó
+- `npm test` 208/208, lint, tipos y compilación. SQL en un Postgres descartable: número repetido, dos cajas a la vez, doble clic, caja cerrada o de otro día, anular y reusar, corregir, dos celulares escaneando la misma (entra una sola).
+- Sandbox: tres cajas a la vez generaron 120 entradas con 24 choques de número y ninguna repetida. Los QR se leyeron **desde el PDF descargado** y cada uno entró una sola vez.
+- Scanner con cámara simulada: verde "¡Entrada válida!", amarillo "Ya ingresó" con la hora y rojo "Entrada anulada".
+- El usuario descargó el PDF escaneando el QR y anduvo.
+
 ### Aprendido
 - En Windows con Node 24, `npm run build` falla en `/opengraph-image` ("Invalid URL", dentro de `@vercel/og`). Pasa también con el `main` anterior; en Vercel (Linux) no.
+- El conector de Supabase de Claude solo ve **ArguelloApp** (no se toca). El SQL se corrió desde el navegador de la app, con la sesión del usuario en supabase.com: el editor no acepta pegar con el teclado, se carga el texto y se compara su huella antes de correrlo.
+- En esta PC ya están Git, Node 24 y Python, y `git push` funciona (sesión de `lovera2025`). No está `gh`: se publica con merge a `main` y push.
+- El sandbox modifica `tsconfig.json` solo: `git checkout -- tsconfig.json` antes de commitear.
 
 ### Qué falta
-1. Correr `supabase/migrations/2026_12_oficina.sql` en la base real **antes** de publicar (la portada usa la columna nueva para contar el cupo). `npm run verify:supabase` avisa si falta.
-2. Publicar (merge a `main`) y crear el PIN de oficina si va a atender otra persona.
-3. Prueba en la página real: una de cada tipo, bajar el PDF en un Android y un iPhone, abrirlo en modo avión, pasarlo por el scanner y anularlas.
+1. **Prueba corta en la página real, antes de atender (usuario):** abrir una caja, tocar "Contrato completo", generar, bajar el PDF en un Android y un iPhone, abrirlo en modo avión y pasar una por el scanner con la **cámara de un celular real** (verde y después amarillo). Una que ya dio verde no se puede anular.
+2. **Numeración:** en la primera entrega de cada tipo se escribe el número inicial; después sigue sola. Sin talonario físico se puede arrancar en 1.
+3. Si atiende otra persona: crear su PIN en Panel → Seguridad → Caja de oficina (no dar el del organizador).
+4. Avisar a las familias que no reenvíen el PDF de más: entra el primero que llega.
+5. Si reponen las entradas físicas, decidir cómo conviven los números con los que ya se dieron con QR.
 
 ## Sesión 29 nov — "que el scanner no se trabe y sea rápido con fila"
 
