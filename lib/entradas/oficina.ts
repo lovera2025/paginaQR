@@ -4,7 +4,7 @@
  */
 import type { Caja, EntradaEstilo, Orden, Ticket, UsoCaja } from "@/types";
 
-export type ClaveOficina = "egresado" | "bonificada" | "anticipada";
+export type ClaveOficina = "vip" | "acompanante" | "egresado" | "bonificada" | "anticipada";
 /** contrato = entrega a un alumno; mostrador = venta suelta de anticipadas. */
 export type OrigenOficina = "contrato" | "mostrador";
 
@@ -26,6 +26,29 @@ export interface TipoOficina {
 }
 
 export const TIPOS_OFICINA: TipoOficina[] = [
+  {
+    clave: "vip",
+    nombre: "Egresado VIP",
+    linea1: "ENTRADA",
+    linea2: "EGRESADO VIP",
+    color: "#e6ebf5",
+    // "custom" y no "vip": en la puerta tiene que decir EGRESADO VIP, no SECTOR VIP (la de la web).
+    estilo: "custom",
+    precio: 10000,
+    sinCargo: true,
+    archivo: "vip",
+  },
+  {
+    clave: "acompanante",
+    nombre: "Acompañante",
+    linea1: "ENTRADA",
+    linea2: "ACOMPAÑANTE",
+    color: "#f5a9cf",
+    estilo: "custom",
+    precio: 10000,
+    sinCargo: true,
+    archivo: "acompanante",
+  },
   {
     clave: "egresado",
     nombre: "Mesa de egresados",
@@ -60,6 +83,14 @@ export const TIPOS_OFICINA: TipoOficina[] = [
     archivo: "anticipada",
   },
 ];
+
+/** Entradas que le corresponden a cada egresado con el contrato pago. */
+export const ENTRADAS_CONTRATO = 8;
+
+/** Las 8 del contrato: 1 de egresado VIP, sus acompañantes y el resto para la mesa. */
+export function repartoContrato(acompanantes: number): { vip: number; acompanante: number; egresado: number } {
+  return { vip: 1, acompanante: acompanantes, egresado: ENTRADAS_CONTRATO - 1 - acompanantes };
+}
 
 /** Entradas por tipo en cada entrega (es también el tope de una compra). */
 export const MAX_POR_TIPO = 10;

@@ -7,7 +7,9 @@ import {
   detalleEntrega,
   diaAr,
   MAX_POR_TIPO,
+  ENTRADAS_CONTRATO,
   numeroTalonario,
+  repartoContrato,
   TIPOS_OFICINA,
   type ClaveOficina,
   type ConflictoTalonario,
@@ -114,6 +116,22 @@ export function Generar({
   const elegidas = calculadas.filter((c) => c.l.cantidad > 0);
   const total = elegidas.reduce((s, c) => s + c.subtotal, 0);
 
+  /** Carga las 8 del contrato, sin cargo. Lo demás (mesa adicional, números) queda como estaba. */
+  function cargarContrato(acompanantes: number) {
+    setError("");
+    const reparto = repartoContrato(acompanantes);
+    setLineas((l) => {
+      const nuevas = { ...l };
+      for (const [clave, cantidad] of Object.entries(reparto) as [ClaveOficina, number][]) {
+        nuevas[clave] = { ...l[clave], cantidad, cobra: false };
+      }
+      return nuevas;
+    });
+  }
+  const contratoElegido = [1, 2].find((n) =>
+    (Object.entries(repartoContrato(n)) as [ClaveOficina, number][]).every(([clave, cantidad]) => lineas[clave].cantidad === cantidad)
+  );
+
   function limpiar(nuevoOrigen = origen) {
     setNombre("");
     setLineas(lineasNuevas(nuevoOrigen));
@@ -164,7 +182,7 @@ export function Generar({
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="Qué vas a hacer">
           {(
             [
-              ["contrato", "Entrega a alumno", "Egresados, bonificadas y mesas"],
+              ["contrato", "Entrega a alumno", "Contrato y mesas adicionales"],
               ["mostrador", "Venta de anticipada", "A cualquiera, fuera del contrato"],
             ] as const
           ).map(([v, titulo, detalle]) => (
@@ -216,6 +234,35 @@ export function Generar({
           </div>
         )}
       </div>
+
+      {origen === "contrato" && (
+        <fieldset>
+          <legend className="mb-1.5 text-sm text-white/75">Contrato completo ({ENTRADAS_CONTRATO} entradas, sin cargo)</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {[1, 2].map((n) => {
+              const r = repartoContrato(n);
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={contratoElegido === n}
+                  onClick={() => cargarContrato(n)}
+                  className={`rounded-2xl border px-4 py-3 text-left ${
+                    contratoElegido === n ? "border-oro bg-oro/15" : "border-white/15 bg-white/[0.03]"
+                  }`}
+                >
+                  <span className="block text-[15px] font-bold">
+                    {n} {n === 1 ? "acompañante" : "acompañantes"}
+                  </span>
+                  <span className="block text-xs text-white/65">
+                    1 VIP + {r.acompanante} + {r.egresado} de mesa
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
 
       {calculadas.map(({ tipo, l, desde, n, choque }) => (
         <section

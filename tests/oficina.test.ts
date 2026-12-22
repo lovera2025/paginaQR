@@ -28,6 +28,7 @@ import {
   nombreArchivoEntrega,
   nombreMayusculas,
   rangos,
+  repartoContrato,
   tipoDeOficina,
   TIPOS_OFICINA,
   totalesOficina,
@@ -244,6 +245,46 @@ describe("generar", () => {
     expect(todas).toHaveLength(4 * 12 * 7);
     expect(new Set(todas.map((t) => t.id)).size).toBe(todas.length);
     expect(new Set(todas.map((t) => t.talonario)).size).toBe(todas.length);
+  });
+});
+
+describe("las 8 del contrato", () => {
+  it("1 VIP + acompañantes + el resto de mesa: siempre suman 8", () => {
+    expect(repartoContrato(1)).toEqual({ vip: 1, acompanante: 1, egresado: 6 });
+    expect(repartoContrato(2)).toEqual({ vip: 1, acompanante: 2, egresado: 5 });
+  });
+
+  it("salen en una sola entrega sin cargo, cada una con su etiqueta, y en la puerta entran una vez", async () => {
+    const c = await caja();
+    const { tickets, entrega } = await ok(c.id, "josé peña", [
+      { clave: "egresado", cantidad: 5, desde: 118, precio: 0 },
+      { clave: "vip", cantidad: 1, desde: 7, precio: 0 },
+      { clave: "acompanante", cantidad: 2, desde: 7, precio: 0 },
+      { clave: "bonificada", cantidad: 3, desde: 32, precio: 5000 },
+    ]);
+    expect(entrega.grupos.map((g) => [g.tipo, g.tickets.length])).toEqual([
+      ["Egresado VIP", 1],
+      ["Acompañante", 2],
+      ["Mesa de egresados", 5],
+      ["Bonificada", 3],
+    ]);
+    expect(totalesOficina([entrega], { cajaId: c.id })).toMatchObject({ entradas: 11, sinCargo: 8, total: 15000 });
+    expect(nombreArchivoEntrega(entrega.nombre, tickets)).toBe(
+      "JOSE-PENA-vip-7-acompanante-7-a-8-egresados-118-a-122-bonificada-32-a-34.pdf"
+    );
+    for (const t of tickets) {
+      expect((await verifyTicket(t.id, LOZA)).status).toBe("valido");
+      expect((await verifyTicket(t.id, LOZA)).status).toBe("usada");
+    }
+    const vip = await verifyTicket(tickets[0].id, LOZA);
+    // En la puerta dice EGRESADO VIP: no se confunde con el sector VIP que vende la web.
+    expect(vip.ticket).toMatchObject({ tipoNombre: "Egresado VIP", estilo: "custom", talonario: 7 });
+  });
+
+  it("cada tipo tiene nombre, color y archivo propios", () => {
+    for (const campo of ["clave", "nombre", "linea2", "color", "archivo"] as const) {
+      expect(new Set(TIPOS_OFICINA.map((t) => t[campo])).size).toBe(TIPOS_OFICINA.length);
+    }
   });
 });
 
@@ -604,7 +645,7 @@ describe("rutas de oficina: permisos", () => {
       cajaId: c.caja.id,
       origen: "contrato",
       nombre: "ANA",
-      lineas: [{ tipo: TIPOS_OFICINA[1].nombre, estilo: "custom", cantidad: 1, desde: 1, precio: 5000 }],
+      lineas: [{ tipo: "Bonificada", estilo: "custom", cantidad: 1, desde: 1, precio: 5000 }],
     };
     await db.emitirEntrega(e);
     const t = (await db.getEntrega(e.entregaId))!.tickets[0].id;

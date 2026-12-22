@@ -8,7 +8,8 @@
 
 ### Qué hace
 - **Cajas** (`/oficina` o Panel → Oficina): cada persona abre la suya con su nombre y para qué es (entregar / vender / las dos). Varias a la vez; no dos abiertas con el mismo nombre. Al cerrar muestra el total a rendir. Una de otro día hay que cerrarla para seguir.
-- **Entrega a alumno (contrato):** Mesa de egresados, Bonificada y Anticipada, hasta 10 de cada una; en cada tipo "Corresponde, sin cargo" o "Se cobra" con precio editable (vienen puestos: sin cargo, $5.000 y $10.000). **Venta de anticipada:** aparte, con comprador y precio.
+- **Las 8 del contrato:** 1 Egresado VIP + 1 o 2 Acompañante + el resto Mesa de egresados (6 o 5), sin cargo. Un botón las carga según los acompañantes. La mesa adicional va como Bonificada (50%) o Anticipada.
+- **Entrega a alumno (contrato):** Egresado VIP, Acompañante, Mesa de egresados, Bonificada y Anticipada, hasta 10 de cada una; en cada tipo "Corresponde, sin cargo" o "Se cobra" con precio editable (vienen puestos: sin cargo, $5.000 y $10.000). **Venta de anticipada:** aparte, con comprador y precio.
 - **Talonario:** cada tipo tiene su numeración por fiesta. El número lo escribe quien atiende, después se sugiere el siguiente y siempre se puede cambiar. Repetido: avisa a quién se le dio. Se puede corregir después (queda en Actividad; el QR no cambia).
 - **Un solo QR por persona** → `/entrega/<id>`: el PDF baja solo (una vez por celular; en iPhone hay que aceptar) y se abre sin internet. También "Descargar PDF" desde la oficina, WhatsApp y copiar link.
 - **Historial** por día y por caja, con buscador, anular (la plata se resta de la caja que la devuelve, en el día en que se devuelve) y corregir número. Los nombres van siempre en mayúsculas.
