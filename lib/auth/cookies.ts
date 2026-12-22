@@ -44,8 +44,8 @@ export async function sesionCon(role: AuthRole): Promise<AuthSession | null> {
   // La puerta tiene su propia revisión: cambiar solo el PIN de puerta no saca al organizador.
   if (session.pinRevision !== revisionDelRol(session.role, pins)) return null;
 
-  if (role === "admin") return session.role === "admin" ? session : null;
-  return session.role === "scanner" || session.role === "admin" ? session : null;
+  // El organizador entra a todo; la puerta y la oficina, solo a lo suyo.
+  return session.role === role || session.role === "admin" ? session : null;
 }
 
 export async function requireAuth(role: AuthRole): Promise<boolean> {

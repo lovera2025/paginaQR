@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import type { AuthRole } from "@/lib/auth/cookies";
 
 /**
- * Protege /admin y /scanner. Sin sesión válida manda a /staff (login con PIN)
+ * Protege /admin, /oficina y /scanner. Sin sesión válida manda a /staff (login con PIN)
  * y vuelve a esta pantalla después de entrar.
  */
 export function PinGate({ role, children }: { role: AuthRole; title?: string; children: React.ReactNode }) {
@@ -33,7 +33,7 @@ export function PinGate({ role, children }: { role: AuthRole; title?: string; ch
         .then((d) => {
           if (!activo) return;
           setSinConexion(false);
-          const ok = role === "admin" ? d.role === "admin" : d.role === "scanner" || d.role === "admin";
+          const ok = d.role === role || d.role === "admin";
           if (ok) {
             if (!yaEntro) setAutorizado(true);
             yaEntro = true;

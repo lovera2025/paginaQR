@@ -119,6 +119,21 @@ export interface Branding {
 
 export type PaymentMethod = "mp" | "talo";
 
+/** web = compra online; contrato = entrega de oficina a un alumno; mostrador = venta de oficina. */
+export type OrigenOrden = "web" | "contrato" | "mostrador";
+
+export type UsoCaja = "entregar" | "vender" | "ambas";
+
+/** Caja de oficina: la abre cada persona que atiende. */
+export interface Caja {
+  id: string;
+  eventoId: string;
+  nombre: string;
+  uso: UsoCaja;
+  abiertaAt: string;
+  cerradaAt: string | null;
+}
+
 export interface Orden {
   id: string;
   eventoId: string;
@@ -151,6 +166,11 @@ export interface Orden {
   pagosTalo?: string[];
   /** Plata que llegó cuando la transferencia fue de menos. null = no aplica. */
   montoRecibido?: number | null;
+  /** Sin dato = web. */
+  origen?: OrigenOrden;
+  /** Entrega de oficina a la que pertenece (junta una compra por tipo de entrada). */
+  entregaId?: string | null;
+  cajaId?: string | null;
 }
 
 /**
@@ -178,6 +198,10 @@ export interface Ticket {
   /** Cancelada con devolución de plata (anulación). */
   reembolsado: boolean;
   createdAt: string;
+  /** Número de talonario: solo las entradas de oficina. */
+  talonario?: number | null;
+  /** Caja de oficina que devolvió la plata al anularla. */
+  anuladaCajaId?: string | null;
 }
 
 export interface ActivityLog {
@@ -207,6 +231,8 @@ export interface AdminStats {
   disponibles: number;
   totalOrdenes: number;
   porTipo: StatsPorTipo[];
+  /** Entradas de oficina: van aparte (no ocupan el cupo online ni suman a lo recaudado en la web). */
+  oficina: { entradas: number; sinCargo: number; recaudado: number; ingresaron: number };
 }
 
 export type VerifyStatus = "valido" | "usada" | "cancelada" | "otro_evento" | "invalido";
@@ -238,6 +264,7 @@ export interface EntradaPuerta {
   usado: boolean;
   usadoAt: string | null;
   cancelado: boolean;
+  talonario?: number | null;
 }
 
 export interface NuevoEventoInput {

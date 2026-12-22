@@ -5,15 +5,23 @@ import type { AuthRole } from "@/lib/auth/cookies";
 export interface AppPins {
   adminPin: string;
   scannerPin: string;
+  /** PIN de la caja de oficina (vacío = todavía no se creó: nadie entra con él). */
+  oficinaPin: string;
   /** Revisión de las sesiones del organizador (sube al cambiar los dos PIN). */
   pinRevision: number;
   /** Revisión de las sesiones de la puerta (sube al cambiar el PIN de puerta). */
   scannerRevision: number;
+  /** Revisión de las sesiones de la oficina (sube al cambiar el PIN de oficina). */
+  oficinaRevision: number;
   storedInDb: boolean;
 }
 
-/** Contra qué revisión se compara una sesión: la puerta tiene la suya. */
-export function revisionDelRol(role: AuthRole, pins: Pick<AppPins, "pinRevision" | "scannerRevision">): number {
+/** Contra qué revisión se compara una sesión: la puerta y la oficina tienen la suya. */
+export function revisionDelRol(
+  role: AuthRole,
+  pins: Pick<AppPins, "pinRevision" | "scannerRevision" | "oficinaRevision">
+): number {
+  if (role === "oficina") return pins.oficinaRevision;
   return role === "scanner" ? pins.scannerRevision : pins.pinRevision;
 }
 
@@ -53,8 +61,10 @@ function getMockPinsStore(): MockPinsStore {
     global.__mockPins = {
       adminPin: getAdminPin(),
       scannerPin: getScannerPin(),
+      oficinaPin: "",
       pinRevision: 0,
       scannerRevision: 0,
+      oficinaRevision: 0,
       storedInDb: false,
     };
   }
@@ -63,7 +73,8 @@ function getMockPinsStore(): MockPinsStore {
 
 function validateNewPins(
   newAdmin: string,
-  newScanner: string
+  newScanner: string,
+  oficina: string
 ): { ok: true } | { error: string } {
   if (newAdmin.length < 6) {
     return { error: "El PIN del organizador debe tener al menos 6 números" };
@@ -73,6 +84,9 @@ function validateNewPins(
   }
   if (newAdmin === newScanner) {
     return { error: "Los dos PIN tienen que ser distintos" };
+  }
+  if (oficina && (newAdmin === oficina || newScanner === oficina)) {
+    return { error: "Ese PIN ya lo usa la oficina: elegí otro" };
   }
   return { ok: true };
 }
@@ -110,12 +124,19 @@ async function leerPinsDeLaBase(
   cache: { pins: AppPins; at: number } | undefined,
   now: number
 ): Promise<AppPins> {
-  let fila: { admin_pin: string; scanner_pin: string; pin_revision: number; scanner_revision?: number | null } | null = null;
+  let fila: {
+    admin_pin: string;
+    scanner_pin: string;
+    pin_revision: number;
+    scanner_revision?: number | null;
+    oficina_pin?: string | null;
+    oficina_revision?: number | null;
+  } | null = null;
   let fallo = false;
   try {
     const { data, error } = await client
       .from("app_pins")
-      // "*": si la columna scanner_revision todavía no existe, la lectura igual anda.
+      // "*": si alguna columna nueva todavía no existe, la lectura igual anda.
       .select("*")
       .eq("id", "default")
       .maybeSingle();
@@ -137,6 +158,8 @@ async function leerPinsDeLaBase(
         scannerPin: fila.scanner_pin,
         pinRevision: fila.pin_revision,
         scannerRevision: fila.scanner_revision ?? fila.pin_revision,
+        oficinaPin: fila.oficina_pin ?? "",
+        oficinaRevision: fila.oficina_revision ?? 0,
         storedInDb: true,
       }
     : getAppPinsFromEnv();
@@ -148,8 +171,10 @@ function getAppPinsFromEnv(): AppPins {
   return {
     adminPin: getAdminPin(),
     scannerPin: getScannerPin(),
+    oficinaPin: "",
     pinRevision: 0,
     scannerRevision: 0,
+    oficinaRevision: 0,
     storedInDb: false,
   };
 }
@@ -169,6 +194,7 @@ export async function validatePinForRole(
 ): Promise<boolean> {
   const pins = await getAppPins();
   if (role === "admin") return pin === pins.adminPin;
+  if (role === "oficina") return pin !== "" && pin === pins.oficinaPin;
   return pin === pins.scannerPin;
 }
 
@@ -183,7 +209,7 @@ export async function changeAppPins(
     return { error: "Tu PIN actual no es correcto" };
   }
 
-  const validation = validateNewPins(input.pinAdminNuevo, input.pinScannerNuevo);
+  const validation = validateNewPins(input.pinAdminNuevo, input.pinScannerNuevo, current.oficinaPin);
   if ("error" in validation) return validation;
 
   if (isSupabaseConfigured()) {
@@ -248,6 +274,7 @@ export async function changeScannerPin(input: {
   if (nuevo.length < 6 || isWeakPin(nuevo)) return { error: "El PIN de puerta debe tener al menos 6 números" };
   if (nuevo === current.adminPin) return { error: "Tiene que ser distinto de tu PIN de organizador" };
   if (nuevo === current.scannerPin) return { error: "Es el mismo PIN de puerta que ya está" };
+  if (nuevo === current.oficinaPin) return { error: "Ese PIN ya lo usa la oficina: elegí otro" };
 
   const nextScanner = current.scannerRevision + 1;
   if (isSupabaseConfigured()) {
@@ -274,6 +301,55 @@ export async function changeScannerPin(input: {
   const store = getMockPinsStore();
   store.scannerPin = nuevo;
   store.scannerRevision = nextScanner;
+  store.storedInDb = true;
+  return { ok: true };
+}
+
+/**
+ * Crea o cambia el PIN de oficina (pide el del organizador). Se cierran las sesiones de la oficina;
+ * el organizador y la puerta siguen adentro.
+ */
+export async function changeOficinaPin(input: {
+  pinActual: string;
+  pinOficinaNuevo: string;
+}): Promise<{ ok: true } | { error: string }> {
+  global.__pinsCache = undefined;
+  const current = await getAppPins();
+  if (input.pinActual !== current.adminPin) return { error: "Tu PIN de organizador no es correcto" };
+
+  const nuevo = input.pinOficinaNuevo.trim();
+  if (isWeakPin(nuevo)) return { error: "El PIN de oficina debe tener al menos 6 números" };
+  if (nuevo === current.adminPin) return { error: "Tiene que ser distinto de tu PIN de organizador" };
+  if (nuevo === current.scannerPin) return { error: "Tiene que ser distinto del PIN de puerta" };
+  if (nuevo === current.oficinaPin) return { error: "Es el mismo PIN de oficina que ya está" };
+
+  const revision = current.oficinaRevision + 1;
+  if (isSupabaseConfigured()) {
+    const client = createServerClient();
+    if (!client) return { error: NO_SE_GUARDO };
+    const { error } = current.storedInDb
+      ? await client
+          .from("app_pins")
+          .update({ oficina_pin: nuevo, oficina_revision: revision, updated_at: new Date().toISOString() })
+          .eq("id", "default")
+      : await client.from("app_pins").insert({
+          id: "default",
+          admin_pin: current.adminPin,
+          scanner_pin: current.scannerPin,
+          // Las del organizador y la puerta quedan igual: sus sesiones siguen valiendo.
+          pin_revision: current.pinRevision,
+          scanner_revision: current.scannerRevision,
+          oficina_pin: nuevo,
+          oficina_revision: revision,
+        });
+    if (error) return { error: NO_SE_GUARDO };
+    global.__pinsCache = undefined;
+    return { ok: true };
+  }
+
+  const store = getMockPinsStore();
+  store.oficinaPin = nuevo;
+  store.oficinaRevision = revision;
   store.storedInDb = true;
   return { ok: true };
 }

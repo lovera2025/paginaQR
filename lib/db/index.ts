@@ -1,5 +1,8 @@
 import { isSupabaseConfigured } from "@/lib/config";
+import { armarEntregas, mensajeError, type HistorialOficina, type NuevaEntrega } from "@/lib/entradas/oficina";
 import * as mock from "@/lib/mock/db";
+import * as mockOficina from "@/lib/mock/oficina";
+import * as supabaseOficina from "@/lib/supabase/oficina";
 import * as supabase from "@/lib/supabase/queries";
 import type {
   ActivityTipo,
@@ -11,6 +14,7 @@ import type {
   PaymentMethod,
   TipoEntrada,
   TipoEntradaInput,
+  UsoCaja,
 } from "@/types";
 
 function sb() {
@@ -277,6 +281,7 @@ export async function anularTickets(input: {
   ticketIds: string[];
   motivo: string;
   devolverPlata: boolean;
+  cajaId?: string;
 }) {
   return sb() ? supabase.anularTickets(input) : mock.anularTickets(input);
 }
@@ -289,6 +294,104 @@ export async function registrarActividad(tipo: ActivityTipo, mensaje: string) {
   } catch (error) {
     console.error("[ACTIVIDAD] no se pudo registrar:", error);
   }
+}
+
+// ─── Caja de oficina ─────────────────────────────────────────────────────
+
+function oficina() {
+  return sb() ? supabaseOficina : mockOficina;
+}
+
+export async function abrirCaja(input: { eventoId: string; nombre: string; uso: UsoCaja }) {
+  return oficina().abrirCaja(input);
+}
+
+export async function cerrarCaja(cajaId: string) {
+  return oficina().cerrarCaja(cajaId);
+}
+
+export async function getCaja(cajaId: string) {
+  return oficina().getCaja(cajaId);
+}
+
+export async function getEstadoOficina(eventoId: string) {
+  return oficina().getEstadoOficina(eventoId);
+}
+
+/** Genera la entrega (todo o nada). Repetir el mismo `entregaId` no duplica. */
+export async function emitirEntrega(e: NuevaEntrega) {
+  const r = await oficina().emitirEntrega(e);
+  if ("error" in r) return { error: mensajeError(r.error, r.conflicto), conflicto: r.conflicto ?? null };
+  return r;
+}
+
+export async function corregirTalonario(ticketId: string, numero: number) {
+  const r = await oficina().corregirTalonario(ticketId, numero);
+  if ("error" in r) return { error: mensajeError(r.error, r.conflicto), conflicto: r.conflicto ?? null };
+  return r;
+}
+
+/** Todas las cajas y entregas de oficina de una fiesta. */
+export async function getHistorialOficina(eventoId: string): Promise<HistorialOficina> {
+  const [cajas, { ordenes, tickets }] = await Promise.all([
+    oficina().getCajas(eventoId),
+    oficina().getMovimientosOficina(eventoId),
+  ]);
+  return { cajas, entregas: armarEntregas(ordenes, tickets) };
+}
+
+/** Compras y entradas de una entrega, por tipo y número (null si no existe). */
+export async function getEntrega(entregaId: string) {
+  const ordenes = await oficina().getOrdenesDeEntrega(entregaId);
+  if (ordenes.length === 0) return null;
+  const tickets = (await Promise.all(ordenes.map((o) => getTicketsByOrden(o.id)))).flat();
+  // Si falta alguna es un corte al leer, no una entrega incompleta: nunca se arma un PDF con menos QR.
+  if (tickets.length !== ordenes.reduce((s, o) => s + o.cantidad, 0)) throw new Error("No se pudieron leer todas las entradas");
+  const [entrega] = armarEntregas(ordenes, tickets);
+  if (!entrega) return null;
+  const porId = new Map(tickets.map((t) => [t.id, t]));
+  return { entrega, ordenes, tickets: entrega.grupos.flatMap((g) => g.tickets.map((t) => porId.get(t.id)!)) };
+}
+
+/**
+ * Anula entradas de una entrega (pueden ser de varios tipos). La plata devuelta se resta de `cajaId`.
+ */
+export async function anularEntrega(input: {
+  entregaId: string;
+  ticketIds: string[];
+  motivo: string;
+  devolverPlata: boolean;
+  cajaId?: string;
+}): Promise<{ anuladas: number; monto: number } | { error: string }> {
+  const datos = await getEntrega(input.entregaId);
+  if (!datos) return { error: "Entrega no encontrada" };
+  const pedidos = new Set(input.ticketIds);
+  const elegidos = datos.tickets.filter((t) => pedidos.has(t.id));
+  if (elegidos.length === 0 || elegidos.length !== pedidos.size) return { error: "Elegí al menos una entrada de esta entrega" };
+  const yaNo = elegidos.find((t) => t.cancelado || t.usado);
+  if (yaNo) {
+    return { error: `La N° ${yaNo.talonario} ${yaNo.cancelado ? "ya está anulada" : "ya ingresó a la fiesta: no se puede anular"}` };
+  }
+  let anuladas = 0;
+  let monto = 0;
+  for (const orden of datos.ordenes) {
+    const suyas = elegidos.filter((t) => t.ordenId === orden.id).map((t) => t.id);
+    if (suyas.length === 0) continue;
+    const r = await anularTickets({
+      ordenId: orden.id,
+      ticketIds: suyas,
+      motivo: input.motivo,
+      // Sin cargo no hay nada que devolver.
+      devolverPlata: input.devolverPlata && orden.precioUnitario > 0,
+      cajaId: input.cajaId,
+    });
+    if ("error" in r) {
+      return { error: anuladas > 0 ? `Se anularon ${anuladas}, pero falló el resto: ${r.error}` : r.error };
+    }
+    anuladas += r.tickets.length;
+    monto += r.monto;
+  }
+  return { anuladas, monto };
 }
 
 // ─── Admin ───────────────────────────────────────────────────────────────

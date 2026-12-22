@@ -1,8 +1,33 @@
 # PaginaQR / Junior Eventos — Contexto del proyecto
 
 > Documento de referencia para continuar el desarrollo en cualquier chat/sesión.
-> Última actualización: **29 noviembre 2026** — Puerta reforzada y **publicada** antes de la primera fiesta (Pinaroli, 4/12): servidores en São Paulo, scanner que no se traba, elegir la fiesta, búsqueda por DNI, linterna, link único de la puerta y PIN de puerta aparte. Ver **Sesión 29 nov**.
-> **Para retomar en un chat nuevo:** "leé `docs/CONTEXTO.md` y seguimos con lo pendiente" → ir a **Sesión 29 nov** → "Qué falta".
+> Última actualización: **21 diciembre 2026** — Caja de oficina: entregar y vender entradas con QR y número de talonario (se acabaron las de papel del Mariano Loza, 26/12). Ver **Sesión 21 dic**.
+> **Para retomar en un chat nuevo:** "leé `docs/CONTEXTO.md` y seguimos con lo pendiente" → ir a **Sesión 21 dic** → "Qué falta".
+
+## Sesión 21 dic — caja de oficina ("no hay más entradas físicas")
+
+### Qué hace
+- **Cajas** (`/oficina` o Panel → Oficina): cada persona abre la suya con su nombre y para qué es (entregar / vender / las dos). Varias a la vez; no dos abiertas con el mismo nombre. Al cerrar muestra el total a rendir. Una de otro día hay que cerrarla para seguir.
+- **Entrega a alumno (contrato):** Mesa de egresados, Bonificada y Anticipada, hasta 10 de cada una; en cada tipo "Corresponde, sin cargo" o "Se cobra" con precio editable (vienen puestos: sin cargo, $5.000 y $10.000). **Venta de anticipada:** aparte, con comprador y precio.
+- **Talonario:** cada tipo tiene su numeración por fiesta. El número lo escribe quien atiende, después se sugiere el siguiente y siempre se puede cambiar. Repetido: avisa a quién se le dio. Se puede corregir después (queda en Actividad; el QR no cambia).
+- **Un solo QR por persona** → `/entrega/<id>`: el PDF baja solo (una vez por celular; en iPhone hay que aceptar) y se abre sin internet. También "Descargar PDF" desde la oficina, WhatsApp y copiar link.
+- **Historial** por día y por caja, con buscador, anular (la plata se resta de la caja que la devuelve, en el día en que se devuelve) y corregir número. Los nombres van siempre en mayúsculas.
+- **No ocupan el cupo online** ni se suman a lo recaudado en la web: en Resumen van aparte. En la puerta se leen igual que siempre y muestran el tipo y el número.
+- **PIN de oficina** (Panel → Seguridad → Caja de oficina): solo abre la oficina.
+
+### Cómo está hecho
+- Reglas en la base (`supabase/migrations/2026_12_oficina.sql`): tabla `cajas`; `ordenes.origen/entrega_id/caja_id`; `tickets.talonario/anulada_caja_id`; índice único fiesta + tipo + número (entradas no anuladas); funciones `emitir_entrega_oficina` (todo o nada, un doble clic no duplica), `corregir_talonario` y `estado_oficina` (lo que se consulta cada 3 s).
+- Una entrega = una compra por tipo unidas por `entrega_id`, sin `tipo_entrada_id`. Una entrada es de oficina si tiene `talonario`.
+- Código: `lib/entradas/oficina.ts` (reglas y totales), `lib/{mock,supabase}/oficina.ts`, `components/oficina/*`, `components/entrega/*`, `components/entradas/EntradaOficinaCard.tsx`, `lib/pdf/ticket.ts` (`paginaOficina`). Encabezados livianos de los flyers en `public/flyers/encabezado/`.
+- **Sandbox:** `npm run sandbox` → todo en memoria, sin tocar la base real; el QR usa la IP de la PC para probar con un celular en la misma WiFi. PIN 1234.
+
+### Aprendido
+- En Windows con Node 24, `npm run build` falla en `/opengraph-image` ("Invalid URL", dentro de `@vercel/og`). Pasa también con el `main` anterior; en Vercel (Linux) no.
+
+### Qué falta
+1. Correr `supabase/migrations/2026_12_oficina.sql` en la base real **antes** de publicar (la portada usa la columna nueva para contar el cupo). `npm run verify:supabase` avisa si falta.
+2. Publicar (merge a `main`) y crear el PIN de oficina si va a atender otra persona.
+3. Prueba en la página real: una de cada tipo, bajar el PDF en un Android y un iPhone, abrirlo en modo avión, pasarlo por el scanner y anularlas.
 
 ## Sesión 29 nov — "que el scanner no se trabe y sea rápido con fila"
 

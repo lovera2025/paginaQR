@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Html5Qrcode, Html5QrcodeScannerState, Html5QrcodeSupportedFormats } from "html5-qrcode";
 import { motion } from "framer-motion";
 import { getEstiloEntrada } from "@/lib/entradas/estilos";
+import { numeroTalonario } from "@/lib/entradas/oficina";
 import { diaCorto, horaCorta } from "@/lib/utils";
 import {
   codigoDelQr,
@@ -159,12 +160,12 @@ function Resultado({
         )}
         {result.status !== "valido" && t && (
           <span className="rounded-full border border-white/50 px-3 py-1.5 font-display text-xs font-extrabold tracking-[0.14em]">
-            {t.tipoNombre.toUpperCase()} · {t.numeroEntrada} DE {t.totalEntradas}
+            {t.tipoNombre.toUpperCase()} · {t.talonario != null ? numeroTalonario(t.talonario) : `${t.numeroEntrada} DE ${t.totalEntradas}`}
           </span>
         )}
         {result.status === "valido" && t && (
           <p className="text-sm text-white/85">
-            Entrada {t.numeroEntrada} de {t.totalEntradas}
+            {t.talonario != null ? `${numeroTalonario(t.talonario)} · ` : ""}Entrada {t.numeroEntrada} de {t.totalEntradas}
           </p>
         )}
 
@@ -409,7 +410,7 @@ function BuscarEntrada({
             <p className="font-display text-[15px] font-bold">{e.compradorNombre}</p>
             <p className="text-xs text-white/60">
               {e.compradorDni ? `DNI ${e.compradorDni} · ` : ""}
-              {e.tipoNombre} · {e.numeroEntrada} de {e.totalEntradas}
+              {e.tipoNombre} · {e.talonario != null ? numeroTalonario(e.talonario) : `${e.numeroEntrada} de ${e.totalEntradas}`}
             </p>
             <div className="mt-2 flex items-center justify-between gap-2">
               {e.cancelado ? (

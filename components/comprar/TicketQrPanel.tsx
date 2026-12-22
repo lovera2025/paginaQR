@@ -4,10 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { AnimatePresence, motion } from "framer-motion";
 import { EntradaCard } from "@/components/entradas/EntradaCard";
+import { EntradaOficinaCard } from "@/components/entradas/EntradaOficinaCard";
 import { AvisoNavegadorInterno } from "@/components/publico/AvisoNavegadorInterno";
 import { IconCompartir, IconCruz, IconDescargar, IconReloj, IconWhatsapp } from "@/components/publico/iconos";
+import { numeroTalonario, tipoDeOficina } from "@/lib/entradas/oficina";
 import { horaCorta, whatsappHref } from "@/lib/utils";
-import type { Branding, Evento, Orden, Ticket } from "@/types";
+import type { Branding, Evento, Ticket } from "@/types";
 
 interface Datos {
   tickets: Ticket[];
@@ -44,14 +46,15 @@ function estadoTicket(t: Ticket): { texto: string; color: string } {
   return { texto: "Lista para usar", color: "#4ade80" };
 }
 
-export function TicketQrPanel({ orden }: { orden: Orden }) {
+/** `base` = de dónde salen las entradas y el PDF: una compra (por defecto) o una entrega de oficina. */
+export function TicketQrPanel({ orden, base = `/api/ordenes/${orden.id}` }: { orden: { id: string }; base?: string }) {
   const [datos, setDatos] = useState<Datos | null>(null);
   const [error, setError] = useState("");
   const [sel, setSel] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
     try {
-      const res = await fetch(`/api/ordenes/${orden.id}/tickets`, { cache: "no-store" });
+      const res = await fetch(`${base}/tickets`, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) {
         // Si ya se mostraron, se dejan como están (se reintenta en el próximo ciclo).
@@ -62,7 +65,11 @@ export function TicketQrPanel({ orden }: { orden: Orden }) {
         return;
       }
       setError("");
-      const tickets = (data.tickets as Ticket[]).sort((a, b) => a.numeroEntrada - b.numeroEntrada);
+      const recibidas = data.tickets as Ticket[];
+      // Las de oficina ya vienen por tipo y número de talonario.
+      const tickets = recibidas.some((t) => t.talonario != null)
+        ? recibidas
+        : recibidas.sort((a, b) => a.numeroEntrada - b.numeroEntrada);
       setDatos({ tickets, evento: data.evento, branding: data.branding });
       setSel((actual) =>
         actual && tickets.some((t) => t.id === actual)
@@ -72,7 +79,7 @@ export function TicketQrPanel({ orden }: { orden: Orden }) {
     } catch {
       /* sin conexión: se reintenta en el próximo ciclo */
     }
-  }, [orden.id]);
+  }, [base]);
 
   // Se actualiza al volver a la pestaña y cada 30 s (para mostrar "ya ingresó").
   useEffect(() => {
@@ -107,8 +114,30 @@ export function TicketQrPanel({ orden }: { orden: Orden }) {
   const { tickets, evento, branding } = datos;
   const activas = tickets.filter((t) => !t.cancelado);
   const ticket = tickets.find((t) => t.id === sel) ?? tickets[0];
+  const oficina = ticket ? tipoDeOficina(ticket) : null;
   const marca = evento.organizadorNombre || branding.nombre || "Junior Eventos";
   const wa = whatsappHref(evento.contactoWhatsapp || branding.contactoWhatsapp, `Hola! Consulta por mi compra ${orden.id.slice(0, 8)}`);
+
+  const qrDe = (ticket: Ticket) =>
+    ticket.cancelado ? (
+      <div className="flex h-[220px] w-[220px] flex-col items-center justify-center gap-2 bg-red-50 text-center text-red-700">
+        <IconCruz size={40} />
+        <p className="px-4 text-sm font-bold">{estadoTicket(ticket).texto}</p>
+        {ticket.motivoCancelacion && (
+          <p className="px-4 text-[11px]">{ticket.motivoCancelacion.replace(/^Anulación:\s*/, "")}</p>
+        )}
+        <p className="px-5 text-[11px] leading-snug">Este QR no habilita el ingreso.</p>
+      </div>
+    ) : ticket.usado ? (
+      <div className="flex h-[220px] w-[220px] flex-col items-center justify-center gap-2 bg-amber-50 text-center text-amber-700">
+        <IconReloj size={40} />
+        <p className="px-4 text-sm font-bold">Ya ingresó</p>
+        {ticket.usadoAt && <p className="text-lg font-extrabold">{horaCorta(ticket.usadoAt)} hs</p>}
+        <p className="px-5 text-[11px] leading-snug">Este QR ya se usó y no vuelve a validar.</p>
+      </div>
+    ) : (
+      <QrImagen ticketId={ticket.id} />
+    );
 
   async function compartir(t: Ticket) {
     const url = `${window.location.origin}/api/entradas/${t.id}/pdf`;
@@ -129,14 +158,14 @@ export function TicketQrPanel({ orden }: { orden: Orden }) {
       {activas.length > 0 && <AvisoNavegadorInterno />}
       {activas.length > 0 && (
         <div className="flex flex-col gap-2.5">
-          <a href={`/api/ordenes/${orden.id}/pdf`} className="btn-oro h-[54px] text-[15px]">
+          <a href={`${base}/pdf`} className="btn-oro h-[54px] text-[15px]">
             <IconDescargar />
             {activas.length > 1 ? `Descargar las ${activas.length} entradas (PDF)` : "Descargar entrada (PDF)"}
           </a>
           <p className="text-center text-xs text-white/60">
             Guardala antes de ir: en el predio puede no haber señal.{" "}
             <a
-              href={`/api/ordenes/${orden.id}/pdf?ver=1`}
+              href={`${base}/pdf?ver=1`}
               target="_blank"
               rel="noopener noreferrer"
               className="whitespace-nowrap text-white/80 underline"
@@ -164,7 +193,7 @@ export function TicketQrPanel({ orden }: { orden: Orden }) {
                 }`}
               >
                 <span className="h-2 w-2 rounded-full" style={{ backgroundColor: e.color }} />
-                Entrada {t.numeroEntrada}
+                {t.talonario != null ? `${tipoDeOficina(t)?.linea2 ?? ""} ${numeroTalonario(t.talonario)}` : `Entrada ${t.numeroEntrada}`}
               </button>
             );
           })}
@@ -184,37 +213,30 @@ export function TicketQrPanel({ orden }: { orden: Orden }) {
             <p className="text-center text-xs font-semibold" style={{ color: estadoTicket(ticket).color }}>
               ● {estadoTicket(ticket).texto}
             </p>
-            <EntradaCard
-              estilo={ticket.estilo}
-              tipoNombre={ticket.tipoNombre}
-              evento={evento}
-              marca={marca}
-              compradorNombre={ticket.compradorNombre}
-              numero={ticket.numeroEntrada}
-              total={ticket.totalEntradas}
-              ticketId={ticket.id}
-              qr={
-                ticket.cancelado ? (
-                  <div className="flex h-[220px] w-[220px] flex-col items-center justify-center gap-2 bg-red-50 text-center text-red-700">
-                    <IconCruz size={40} />
-                    <p className="px-4 text-sm font-bold">{estadoTicket(ticket).texto}</p>
-                    {ticket.motivoCancelacion && (
-                      <p className="px-4 text-[11px]">{ticket.motivoCancelacion.replace(/^Anulación:\s*/, "")}</p>
-                    )}
-                    <p className="px-5 text-[11px] leading-snug">Este QR no habilita el ingreso.</p>
-                  </div>
-                ) : ticket.usado ? (
-                  <div className="flex h-[220px] w-[220px] flex-col items-center justify-center gap-2 bg-amber-50 text-center text-amber-700">
-                    <IconReloj size={40} />
-                    <p className="px-4 text-sm font-bold">Ya ingresó</p>
-                    {ticket.usadoAt && <p className="text-lg font-extrabold">{horaCorta(ticket.usadoAt)} hs</p>}
-                    <p className="px-5 text-[11px] leading-snug">Este QR ya se usó y no vuelve a validar.</p>
-                  </div>
-                ) : (
-                  <QrImagen ticketId={ticket.id} />
-                )
-              }
-            />
+            {oficina ? (
+              <EntradaOficinaCard
+                tipo={oficina}
+                evento={evento}
+                nombre={ticket.compradorNombre}
+                talonario={ticket.talonario!}
+                numero={ticket.numeroEntrada}
+                total={ticket.totalEntradas}
+                ticketId={ticket.id}
+                qr={qrDe(ticket)}
+              />
+            ) : (
+              <EntradaCard
+                estilo={ticket.estilo}
+                tipoNombre={ticket.tipoNombre}
+                evento={evento}
+                marca={marca}
+                compradorNombre={ticket.compradorNombre}
+                numero={ticket.numeroEntrada}
+                total={ticket.totalEntradas}
+                ticketId={ticket.id}
+                qr={qrDe(ticket)}
+              />
+            )}
             {!ticket.cancelado && !ticket.usado && (
               <div className="grid grid-cols-2 gap-2.5">
                 <a href={`/api/entradas/${ticket.id}/pdf`} className="btn-borde h-11 text-[13px]">

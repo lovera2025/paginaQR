@@ -431,9 +431,17 @@ export function montoDevuelto(o: Pick<Orden, "estado" | "montoTotal" | "montoRee
 export function computeStats(
   evento: Pick<Evento, "capacidad">,
   tipos: TipoEntrada[],
-  ordenes: Orden[],
-  tickets: Ticket[]
+  todasLasOrdenes: Orden[],
+  todosLosTickets: Ticket[]
 ): AdminStats {
+  // Lo de oficina se cuenta aparte: no ocupa el cupo online ni se mezcla con lo cobrado en la web.
+  const esWeb = (o: Orden) => (o.origen ?? "web") === "web";
+  const ordenes = todasLasOrdenes.filter(esWeb);
+  const tickets = todosLosTickets.filter((t) => t.talonario == null);
+  const ordenesOficina = todasLasOrdenes.filter((o) => !esWeb(o));
+  const deOficina = todosLosTickets.filter((t) => t.talonario != null && !t.cancelado);
+  const gratis = new Set(ordenesOficina.filter((o) => o.precioUnitario === 0).map((o) => o.id));
+
   const activas = tickets.filter((t) => !t.cancelado);
   const aprobadas = ordenes.filter((o) => o.estado === "aprobado");
   const cobradas = ordenes.filter((o) => o.estado === "aprobado" || o.estado === "reembolsado");
@@ -473,6 +481,12 @@ export function computeStats(
     disponibles: evento.capacidad - activas.length,
     totalOrdenes: aprobadas.length,
     porTipo,
+    oficina: {
+      entradas: deOficina.length,
+      sinCargo: deOficina.filter((t) => gratis.has(t.ordenId)).length,
+      recaudado: neto(ordenesOficina),
+      ingresaron: deOficina.filter((t) => t.usado).length,
+    },
   };
 }
 

@@ -1,4 +1,4 @@
-import { getEventoById, getEventosAdmin, getEventosFinalizados, getOrdenes } from "@/lib/db";
+import { getEventoById, getEventosAdmin, getEventosFinalizados, getHistorialOficina, getOrdenes } from "@/lib/db";
 import { errorJson, noAutorizado } from "@/lib/api/admin";
 import { requireAuth } from "@/lib/auth/cookies";
 import { comprasACsv } from "@/lib/exportar";
@@ -22,7 +22,17 @@ export async function GET(request: Request) {
 
   const filas = (
     await Promise.all(
-      eventos.map(async (evento) => (await getOrdenes(evento.id)).map((orden) => ({ evento, orden })))
+      eventos.map(async (evento) => {
+        const [ordenes, oficina] = await Promise.all([getOrdenes(evento.id), getHistorialOficina(evento.id)]);
+        const cajas = new Map(oficina.cajas.map((c) => [c.id, c.nombre]));
+        const numeros = new Map(oficina.entregas.flatMap((e) => e.grupos).map((g) => [g.ordenId, g.tickets.map((t) => t.talonario)]));
+        return ordenes.map((orden) => ({
+          evento,
+          orden,
+          caja: orden.cajaId ? cajas.get(orden.cajaId) : undefined,
+          talonarios: numeros.get(orden.id),
+        }));
+      })
     )
   ).flat();
 

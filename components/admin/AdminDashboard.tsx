@@ -7,12 +7,15 @@ import { BrandingForm } from "@/components/admin/BrandingForm";
 import { VentasGenerales } from "@/components/admin/VentasGenerales";
 import { AnularModal } from "@/components/admin/AnularModal";
 import { ChecklistPruebas } from "@/components/admin/ChecklistPruebas";
+import { OficinaSeguridad } from "@/components/admin/OficinaSeguridad";
 import { PuertaSeguridad } from "@/components/admin/PuertaSeguridad";
+import { OficinaPanel } from "@/components/oficina/OficinaPanel";
 import { ConectarMercadoPago } from "@/components/admin/ConectarMercadoPago";
 import { EtapasVenta } from "@/components/admin/EtapasVenta";
 import { GuiaInicio } from "@/components/admin/GuiaInicio";
 import { MARCA_ISOTIPO } from "@/components/publico/Marca";
 import { getEstiloEntrada } from "@/lib/entradas/estilos";
+import { esDeOficina, numeroTalonario, rangos } from "@/lib/entradas/oficina";
 import { useAdminRealtime } from "@/hooks/useAdminRealtime";
 import type {
   ActivityLog,
@@ -40,7 +43,7 @@ import {
   ticketEstadoLabel,
 } from "@/lib/utils";
 
-type Tab = "resumen" | "tipos" | "compras" | "entradas" | "apariencia" | "marca" | "actividad" | "historial" | "pagos" | "seguridad";
+type Tab = "resumen" | "oficina" | "tipos" | "compras" | "entradas" | "apariencia" | "marca" | "actividad" | "historial" | "pagos" | "seguridad";
 
 const LS_EVENTO = "admin.eventoId";
 const LS_GUIA_OCULTA = "admin.guiaOculta";
@@ -845,6 +848,7 @@ export function AdminDashboard() {
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "resumen", label: "Resumen" },
+    { id: "oficina", label: "Oficina" },
     { id: "tipos", label: "Entradas y precios" },
     { id: "compras", label: "Compras" },
     { id: "entradas", label: "Entradas emitidas" },
@@ -1251,6 +1255,21 @@ export function AdminDashboard() {
                     </div>
                   ))}
                 </div>
+                {stats.oficina.entradas > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTab("oficina")}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/12 bg-white/[0.04] p-4 text-left hover:border-white/25"
+                  >
+                    <span>
+                      <span className="block font-display text-sm font-bold">Oficina (aparte de la web)</span>
+                      <span className="text-xs text-white/60">
+                        {stats.oficina.entradas} entradas, {stats.oficina.sinCargo} sin cargo · {stats.oficina.ingresaron} ya ingresaron
+                      </span>
+                    </span>
+                    <span className="font-display text-lg font-extrabold">{formatPrecio(stats.oficina.recaudado)}</span>
+                  </button>
+                )}
                 {stats.porTipo.length > 0 && (
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {stats.porTipo.map((p) => {
@@ -1283,6 +1302,10 @@ export function AdminDashboard() {
             </div>
           </>
         )}
+
+        {/* ── OFICINA ───────────────────────────────────────── */}
+        {tab === "oficina" &&
+          (eventoId ? <OficinaPanel key={eventoId} eventoFijo={eventoId} /> : <p className="text-white/40">Elegí o creá una fiesta.</p>)}
 
         {/* ── TIPOS DE ENTRADA ──────────────────────────────── */}
         {tab === "tipos" && evento && (
@@ -1370,10 +1393,17 @@ export function AdminDashboard() {
                       {o.compradorNombre}
                       {o.compradorDni && <span className="block text-[11px] text-white/45">DNI {o.compradorDni}</span>}
                     </td>
-                    <td className="p-3 text-white/60">{o.compradorEmail}</td>
-                    <td className="p-3">{o.tipoNombre}</td>
+                    <td className="p-3 text-white/60">{esDeOficina(o) ? "Oficina" : o.compradorEmail}</td>
+                    <td className="p-3">
+                      {o.tipoNombre}
+                      {esDeOficina(o) && (
+                        <span className="block text-[11px] text-white/55">
+                          N° {rangos(tickets.filter((t) => t.ordenId === o.id && t.talonario != null).map((t) => t.talonario!)) || "—"}
+                        </span>
+                      )}
+                    </td>
                     <td className="p-3">{o.cantidad}</td>
-                    <td className="p-3">{formatPrecio(o.montoTotal)}</td>
+                    <td className="p-3">{esDeOficina(o) && o.montoTotal === 0 ? "Sin cargo" : formatPrecio(o.montoTotal)}</td>
                     <td className="p-3 text-white/60">{o.montoReembolsado > 0 ? formatPrecio(o.montoReembolsado) : "—"}</td>
                     <td className="p-3">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1449,7 +1479,12 @@ export function AdminDashboard() {
                           Ya le devolví el pago de más
                         </button>
                       )}
-                      {o.estado === "aprobado" && (
+                      {esDeOficina(o) && (
+                        <button type="button" onClick={() => setTab("oficina")} className="text-left text-xs text-blue-400 hover:underline">
+                          Ver en Oficina
+                        </button>
+                      )}
+                      {o.estado === "aprobado" && !esDeOficina(o) && (
                         <div className="flex flex-col gap-1">
                           <button
                             type="button"
@@ -1537,7 +1572,7 @@ export function AdminDashboard() {
                     <td className="p-3 font-mono text-xs text-white/40">{t.id.slice(0, 8)}…</td>
                     <td className="p-3">{t.compradorNombre}</td>
                     <td className="p-3">{t.tipoNombre}</td>
-                    <td className="p-3">{t.numeroEntrada}/{t.totalEntradas}</td>
+                    <td className="p-3">{t.talonario != null ? numeroTalonario(t.talonario) : `${t.numeroEntrada}/${t.totalEntradas}`}</td>
                     <td className="p-3">
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         {ticketEstadoLabel(t)}
@@ -1548,7 +1583,7 @@ export function AdminDashboard() {
                       {t.usadoAt ? formatFechaCorta(t.usadoAt) : "—"}
                     </td>
                     <td className="p-3">
-                      {!t.cancelado && !t.usado && (
+                      {!t.cancelado && !t.usado && t.talonario == null && (
                         <button
                           onClick={() => handleCancel(t.id)}
                           disabled={actionLoading === t.id}
@@ -1882,7 +1917,7 @@ export function AdminDashboard() {
                                     <tr key={o.id} className="border-b border-white/5">
                                       <td className="p-3 text-white/60">{formatFechaCorta(o.createdAt)}</td>
                                       <td className="p-3">{o.compradorNombre}</td>
-                                      <td className="p-3 text-white/60">{o.compradorEmail}</td>
+                                      <td className="p-3 text-white/60">{esDeOficina(o) ? "Oficina" : o.compradorEmail}</td>
                                       <td className="p-3">{o.cantidad}</td>
                                       <td className="p-3">{formatPrecio(o.montoTotal)}</td>
                                       <td className="p-3">
@@ -2175,7 +2210,7 @@ export function AdminDashboard() {
             <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
               <h2 className="mb-2 text-base font-bold">Quién puede entrar</h2>
               <p className="mb-4 text-sm text-white/60">
-                Hay dos PIN: el del organizador abre este panel completo; el de puerta solo sirve para validar entradas.
+                El PIN del organizador abre este panel completo. El de puerta solo sirve para validar entradas y el de oficina, para la caja.
               </p>
               {security === null ? (
                 <p className="text-sm text-white/40">Verificando…</p>
@@ -2226,6 +2261,8 @@ export function AdminDashboard() {
             </div>
 
             <PuertaSeguridad />
+
+            <OficinaSeguridad />
 
             {pinChangeOpen && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
