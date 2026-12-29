@@ -1,11 +1,13 @@
-import Link from "next/link";
 import type { Branding } from "@/types";
 import { DEFAULT_MENSAJE_PAUSA, TITULO_PAGINA_PAUSADA } from "@/lib/evento/messages";
 import { instagramHref } from "@/lib/utils";
-import { IconCandado, IconInstagram } from "./iconos";
+import { IconInstagram } from "./iconos";
 import { Marca } from "./Marca";
 
-/** Aviso que reemplaza a toda la página pública mientras está pausada. */
+/**
+ * Aviso que reemplaza a toda la página pública mientras está pausada.
+ * Sin acceso a Login/Staff, a propósito: el organizador entra escribiendo /staff.
+ */
 export function PaginaPausada({ branding, mensaje }: { branding: Branding; mensaje: string }) {
   const ig = instagramHref(branding.contactoInstagram);
   return (
@@ -22,13 +24,6 @@ export function PaginaPausada({ branding, mensaje }: { branding: Branding; mensa
           </a>
         )}
       </div>
-      <Link
-        href="/staff"
-        className="inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-[12px] text-white/60 transition hover:bg-white/5 hover:text-white"
-      >
-        <IconCandado size={14} />
-        Login/Staff
-      </Link>
     </main>
   );
 }

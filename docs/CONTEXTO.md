@@ -12,6 +12,8 @@ Ya se hicieron **todas** las recepciones, Pinaroli incluida (en la base figura "
 - Con la pausa prendida, todas las páginas públicas (`/`, `/fiesta/*`, `/comprar/*`, `/compra/*`, `/mis-entradas`, `/entrega/*`) muestran solo el aviso, y `POST /api/checkout` responde 503 sin crear nada.
 - Siguen andando el panel, la oficina, el scanner y los avisos de Mercado Pago y Talo.
 - El panel muestra el cartel "Página pausada", **sin botón**.
+- El aviso no tiene acceso a Login/Staff: se entra escribiendo `junioreventos.vercel.app/staff`.
+- **Decisión del usuario: mientras está pausada, al panel entra solo él.** No depende del código sino de los PIN: Panel → Seguridad → "Cambiar los dos PIN" saca a todos (organizador y puerta) de todos los celulares.
 
 ### Cómo se reactiva (o se vuelve a pausar)
 **Decisión del usuario: solo la reactivan él o Claude cuando él lo pide.** Quien tenga el PIN de organizador no puede. No agregar un botón ni una ruta para esto sin que lo pida.
