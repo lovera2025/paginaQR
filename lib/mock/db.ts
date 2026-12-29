@@ -63,8 +63,12 @@ export function getStore(): MockStore {
       tickets: [],
       activity: [],
       branding: { ...SEED_BRANDING },
-      // Para probar la pausa en el sandbox: PAGINA_PAUSADA=1 (con la base real no se usa).
-      pausa: { activa: process.env.PAGINA_PAUSADA === "1", mensaje: "" },
+      // Para probar la pausa en el sandbox: PAGINA_PAUSADA=1 y PANEL_CERRADO=1 (con la base real no se usan).
+      pausa: {
+        activa: process.env.PAGINA_PAUSADA === "1",
+        mensaje: "",
+        panelCerrado: process.env.PANEL_CERRADO === "1",
+      },
       cajas: [],
     };
   }

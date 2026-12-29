@@ -1127,18 +1127,27 @@ export async function crearNuevoEvento(
 
 // ─── Pausa de toda la página ─────────────────────────────────────────────
 
+/** Lee la pausa (null = no se pudo leer). */
+export async function leerPausa(): Promise<PausaPagina | null> {
+  // "*": si alguna columna nueva todavía no existe, la lectura igual anda.
+  const { data, error } = await db().from("app_branding").select("*").eq("id", "default").maybeSingle();
+  if (error) {
+    console.error("[PAUSA] no se pudo leer:", error.message);
+    return null;
+  }
+  return {
+    activa: data?.pagina_pausada === true,
+    mensaje: data?.pausa_mensaje ?? "",
+    panelCerrado: data?.panel_cerrado === true,
+  };
+}
+
 /**
  * Solo lectura, a propósito: no hay función ni ruta que la cambie, así nadie la reactiva con un PIN.
  * Si faltan las columnas o falla la consulta, la página se considera abierta.
  */
 export async function getPausa(): Promise<PausaPagina> {
-  const { data, error } = await db()
-    .from("app_branding")
-    .select("pagina_pausada, pausa_mensaje")
-    .eq("id", "default")
-    .maybeSingle();
-  if (error) console.error("[PAUSA] no se pudo leer:", error.message);
-  return { activa: data?.pagina_pausada === true, mensaje: data?.pausa_mensaje ?? "" };
+  return (await leerPausa()) ?? { activa: false, mensaje: "", panelCerrado: false };
 }
 
 // ─── Marca ───────────────────────────────────────────────────────────────

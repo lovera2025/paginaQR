@@ -122,6 +122,8 @@ export interface PausaPagina {
   activa: boolean;
   /** Texto debajo de "Página no disponible". Vacío = texto estándar. */
   mensaje: string;
+  /** Con la página pausada, tampoco se entra al panel, la oficina ni el scanner (ni con PIN). */
+  panelCerrado: boolean;
 }
 
 export type PaymentMethod = "mp" | "talo";

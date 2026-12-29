@@ -147,6 +147,8 @@ CREATE TABLE IF NOT EXISTS app_branding (
   -- Pausa de toda la página pública. La web solo la lee; se cambia acá (2026_12_pausa_pagina.sql).
   pagina_pausada BOOLEAN NOT NULL DEFAULT false,
   pausa_mensaje TEXT NOT NULL DEFAULT '',
+  -- Con la página pausada, tampoco se entra al panel (2026_12_panel_cerrado.sql).
+  panel_cerrado BOOLEAN NOT NULL DEFAULT false,
   updated_at TIMESTAMPTZ DEFAULT now()
 );
 
