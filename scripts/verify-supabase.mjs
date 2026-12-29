@@ -119,6 +119,18 @@ try {
     console.log("✅ Migración de caja de oficina aplicada");
   }
 
+  // Pausa de la página (migración 2026_12_pausa_pagina.sql). Sin ella la página no se puede pausar.
+  const pausaRes = await fetch(`${url}/rest/v1/app_branding?select=pagina_pausada,pausa_mensaje&id=eq.default`, {
+    headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+  });
+  if (!pausaRes.ok) {
+    console.log("❌ Falta correr supabase/migrations/2026_12_pausa_pagina.sql (pausa de la página)");
+    ok = false;
+  } else {
+    const [fila] = await pausaRes.json();
+    console.log(`✅ Página ${fila?.pagina_pausada ? "PAUSADA (el público ve el aviso)" : "abierta"}`);
+  }
+
   const eventoRes = await fetch(`${url}/rest/v1/eventos?select=slug,estado&order=fecha`, {
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
   });

@@ -190,7 +190,7 @@ const EMPTY_PIN_FORM = {
   pinScannerConfirm: "",
 };
 
-export function AdminDashboard() {
+export function AdminDashboard({ paginaPausada = false }: { paginaPausada?: boolean }) {
   const [tab, setTab] = useState<Tab>("resumen");
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [ordenes, setOrdenes] = useState<Orden[]>([]);
@@ -960,6 +960,14 @@ export function AdminDashboard() {
           ))}
         </div>
       </nav>
+
+      {/* Solo informa: la página se reactiva desde la base, no desde el panel. */}
+      {paginaPausada && (
+        <p className="border-b border-amber-400/30 bg-amber-400/15 px-4 py-3 text-center text-sm text-amber-100">
+          <strong className="font-bold">Página pausada.</strong> El público ve &quot;Página no disponible&quot; y no puede
+          comprar. El panel, la oficina y el scanner siguen funcionando.
+        </p>
+      )}
 
       <main className="mx-auto max-w-6xl px-4 py-8">
         {/* Aviso fijo abajo: se ve aunque la página esté scrolleada. */}

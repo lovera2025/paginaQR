@@ -11,6 +11,7 @@ import type {
   ModoPago,
   NuevoEventoInput,
   OrdenProblema,
+  PausaPagina,
   PaymentMethod,
   TipoEntrada,
   TipoEntradaInput,
@@ -457,6 +458,13 @@ export async function getResumenGeneral() {
 
 export async function crearNuevoEvento(input: NuevoEventoInput) {
   return sb() ? supabase.crearNuevoEvento(input) : mock.crearNuevoEvento(input);
+}
+
+// ─── Pausa de toda la página ─────────────────────────────────────────────
+
+/** Solo se lee. Se prende y se apaga en la base: app_branding.pagina_pausada (ver docs/CONTEXTO.md). */
+export async function getPausa(): Promise<PausaPagina> {
+  return sb() ? supabase.getPausa() : mock.getPausa();
 }
 
 // ─── Marca ───────────────────────────────────────────────────────────────

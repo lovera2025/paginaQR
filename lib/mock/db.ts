@@ -28,6 +28,7 @@ import type {
   NuevoEventoInput,
   Orden,
   OrdenProblema,
+  PausaPagina,
   PaymentMethod,
   Ticket,
   TipoEntrada,
@@ -43,6 +44,7 @@ interface MockStore {
   tickets: Ticket[];
   activity: ActivityLog[];
   branding: Branding;
+  pausa: PausaPagina;
   cajas: Caja[];
 }
 
@@ -61,6 +63,8 @@ export function getStore(): MockStore {
       tickets: [],
       activity: [],
       branding: { ...SEED_BRANDING },
+      // Para probar la pausa en el sandbox: PAGINA_PAUSADA=1 (con la base real no se usa).
+      pausa: { activa: process.env.PAGINA_PAUSADA === "1", mensaje: "" },
       cajas: [],
     };
   }
@@ -707,6 +711,10 @@ export function crearNuevoEvento(input: NuevoEventoInput): { evento: Evento } | 
 }
 
 // ─── Marca ───────────────────────────────────────────────────────────────
+
+export function getPausa(): PausaPagina {
+  return { ...getStore().pausa };
+}
 
 export function getBranding(): Branding {
   return { ...getStore().branding };
