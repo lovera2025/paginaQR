@@ -1,4 +1,4 @@
-import { getBranding, getCatalogo } from "@/lib/db";
+import { getBranding, getCatalogo, getPausa } from "@/lib/db";
 import { HomeHero } from "@/components/publico/HomeHero";
 import { Marquee } from "@/components/publico/Marquee";
 import { FiestaCard } from "@/components/publico/FiestaCard";
@@ -14,6 +14,8 @@ import { getModoPagos } from "@/lib/payments/modo";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
+  // Pausada: el aviso lo pone el layout. Sin esto, las fiestas viajarían igual, escondidas en el código de la página.
+  if ((await getPausa()).activa) return null;
   const [catalogo, branding, modo] = await Promise.all([getCatalogo(), getBranding(), getModoPagos()]);
   const eventos = catalogo.map((c) => c.evento);
   const ahora = Date.now();

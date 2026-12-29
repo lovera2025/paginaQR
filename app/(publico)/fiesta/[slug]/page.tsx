@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getBranding, getEventoBySlug, getEventoCatalogo } from "@/lib/db";
+import { getBranding, getEventoBySlug, getEventoCatalogo, getPausa } from "@/lib/db";
 import { requireAuth } from "@/lib/auth/cookies";
 import { getMensajePostergado } from "@/lib/evento/messages";
 import { getModoPagos } from "@/lib/payments/modo";
@@ -27,12 +27,14 @@ async function cargar(slug: string) {
 }
 
 export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+  // Página pausada: queda el título del aviso (app/(publico)/layout.tsx).
+  if ((await getPausa()).activa) return {};
   const data = await cargar(params.slug);
   if (!data) return { title: "Fiesta no encontrada" };
   const { evento } = data;
   const titulo = `${evento.nombre} — Recepción ${ddmm(evento.fecha)}`;
   const descripcion = `${evento.subtitulo || "Recepción Promo 2026"} · ${evento.lugar}. Comprá tu entrada online con QR.`;
-  // La imagen para compartir la arma app/fiesta/[slug]/opengraph-image.tsx (flyer + datos, 1200×630).
+  // La imagen para compartir la arma opengraph-image.tsx, en esta carpeta (flyer + datos, 1200×630).
   return {
     title: titulo,
     description: descripcion,
@@ -53,6 +55,8 @@ function fechaLarga(e: Evento): string {
 }
 
 export default async function FiestaPage({ params }: { params: { slug: string } }) {
+  // Pausada: el aviso lo pone el layout. Sin esto, las fiestas viajarían igual, escondidas en el código de la página.
+  if ((await getPausa()).activa) return null;
   const data = await cargar(params.slug);
   if (!data) notFound();
   const { evento, publica } = data;

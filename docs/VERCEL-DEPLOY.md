@@ -50,7 +50,7 @@ Vuelta atrás: Vercel → Deployments → el anterior → **Instant Rollback**.
 ## Migraciones de la base
 
 Están en `supabase/migrations/`. `npm run verify:supabase` avisa si falta alguna. La última es
-`2026_11_mensaje_proximamente.sql`.
+`2026_12_pausa_pagina.sql`.
 
 ## Probar en la compu sin pisar otro servidor
 

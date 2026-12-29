@@ -144,6 +144,9 @@ CREATE TABLE IF NOT EXISTS app_branding (
   color_primario TEXT NOT NULL DEFAULT '#d4a853',
   color_secundario TEXT NOT NULL DEFAULT '#050508',
   politica_anulacion TEXT NOT NULL DEFAULT '¿Te arrepentiste? Escribinos por WhatsApp dentro de las 4 horas de la compra y te devolvemos el dinero. Pasado ese plazo no hay devolución.',
+  -- Pausa de toda la página pública. La web solo la lee; se cambia acá (2026_12_pausa_pagina.sql).
+  pagina_pausada BOOLEAN NOT NULL DEFAULT false,
+  pausa_mensaje TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ DEFAULT now()
 );
 

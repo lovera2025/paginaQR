@@ -10,6 +10,10 @@ export function getMensajePostergado(
   return custom || DEFAULT_MENSAJE_POSTERGADO;
 }
 
+/** Pausa de toda la página: título del aviso y texto estándar. */
+export const TITULO_PAGINA_PAUSADA = "Página no disponible";
+export const DEFAULT_MENSAJE_PAUSA = "Hasta próximo aviso.";
+
 /** Texto estándar mientras la fiesta está en "Próximamente" y todavía no hay fecha de apertura. */
 export const DEFAULT_MENSAJE_PROXIMAMENTE = "Las entradas salen muy pronto. Volvé a entrar en unos días para comprar la tuya.";
 

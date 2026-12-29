@@ -43,6 +43,7 @@ import type {
   NuevoEventoInput,
   Orden,
   OrdenProblema,
+  PausaPagina,
   PaymentMethod,
   Ticket,
   TipoEntrada,
@@ -1122,6 +1123,22 @@ export async function crearNuevoEvento(
   });
 
   return { evento: mapEvento(data) };
+}
+
+// ─── Pausa de toda la página ─────────────────────────────────────────────
+
+/**
+ * Solo lectura, a propósito: no hay función ni ruta que la cambie, así nadie la reactiva con un PIN.
+ * Si faltan las columnas o falla la consulta, la página se considera abierta.
+ */
+export async function getPausa(): Promise<PausaPagina> {
+  const { data, error } = await db()
+    .from("app_branding")
+    .select("pagina_pausada, pausa_mensaje")
+    .eq("id", "default")
+    .maybeSingle();
+  if (error) console.error("[PAUSA] no se pudo leer:", error.message);
+  return { activa: data?.pagina_pausada === true, mensaje: data?.pausa_mensaje ?? "" };
 }
 
 // ─── Marca ───────────────────────────────────────────────────────────────

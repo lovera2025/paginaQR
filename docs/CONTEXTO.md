@@ -1,8 +1,36 @@
 # PaginaQR / Junior Eventos — Contexto del proyecto
 
 > Documento de referencia para continuar el desarrollo en cualquier chat/sesión.
-> Última actualización: **22 diciembre 2026** — Caja de oficina **publicada** (https://junioreventos.vercel.app/oficina): entregar y vender entradas con QR y número de talonario, porque no quedan físicas de ningún tipo para el Mariano Loza (26/12). Ver **Sesión 21 dic**.
-> **Para retomar en un chat nuevo:** "leé `docs/CONTEXTO.md` y seguimos con lo pendiente" → ir a **Sesión 21 dic** → "Qué falta".
+> Última actualización: **29 diciembre 2026** — Ya se hicieron todas las recepciones 2026 y la página pública quedó **pausada** ("Página no disponible. Hasta próximo aviso."). Ver **Sesión 29 dic**.
+> **Para retomar en un chat nuevo:** "leé `docs/CONTEXTO.md` y seguimos con lo pendiente" → ir a **Sesión 29 dic** → "Antes de reactivar".
+
+## Sesión 29 dic — página pausada hasta próximo aviso
+
+Ya se hicieron **todas** las recepciones, Pinaroli incluida (en la base figura "pausado", que en la portada se lee POSTERGADA).
+
+### Qué hace
+- Con la pausa prendida, todas las páginas públicas (`/`, `/fiesta/*`, `/comprar/*`, `/compra/*`, `/mis-entradas`, `/entrega/*`) muestran solo el aviso, y `POST /api/checkout` responde 503 sin crear nada.
+- Siguen andando el panel, la oficina, el scanner y los avisos de Mercado Pago y Talo.
+- El panel muestra el cartel "Página pausada", **sin botón**.
+
+### Cómo se reactiva (o se vuelve a pausar)
+**Decisión del usuario: solo la reactivan él o Claude cuando él lo pide.** Quien tenga el PIN de organizador no puede. No agregar un botón ni una ruta para esto sin que lo pida.
+- Pidiéndoselo a Claude: con el conector de Supabase, en el proyecto `junior-eventos`.
+- A mano: supabase.com → `junior-eventos` → Table Editor → `app_branding` → `pagina_pausada`.
+
+```sql
+UPDATE app_branding SET pagina_pausada = false WHERE id = 'default'; -- reactivar (true = pausar)
+UPDATE app_branding SET pausa_mensaje = 'Volvemos en marzo.' WHERE id = 'default'; -- otro texto (vacío = "Hasta próximo aviso.")
+```
+El cambio se ve en el momento, sin volver a publicar.
+
+### Cómo está hecho
+- Columnas `app_branding.pagina_pausada` y `pausa_mensaje` (`supabase/migrations/2026_12_pausa_pagina.sql`). `getPausa()` solo lee; si faltan las columnas o falla la consulta, la página se considera abierta.
+- Las páginas públicas pasaron a `app/(publico)/` (las direcciones no cambian) y el aviso lo pone `app/(publico)/layout.tsx`. La portada y la fiesta además cortan con `return null`: si no, Next manda igual los datos escondidos en el código. **Una página pública nueva va en esa carpeta**, y si carga datos necesita el mismo corte.
+- Probarla sin tocar la base real: `PAGINA_PAUSADA=1` antes de `npm run sandbox`. Tests: `tests/pausa.test.ts`.
+
+### Antes de reactivar
+Las 9 fiestas 2026 siguen publicadas y vuelven a aparecer tal cual. Conviene cerrarlas (Panel → Resumen → Cerrar fiesta) y cargar las nuevas.
 
 ## Sesión 21 dic — caja de oficina ("no hay más entradas físicas")
 
@@ -35,7 +63,7 @@
 
 ### Aprendido
 - En Windows con Node 24, `npm run build` falla en `/opengraph-image` ("Invalid URL", dentro de `@vercel/og`). Pasa también con el `main` anterior; en Vercel (Linux) no.
-- El conector de Supabase de Claude solo ve **ArguelloApp** (no se toca). El SQL se corrió desde el navegador de la app, con la sesión del usuario en supabase.com: el editor no acepta pegar con el teclado, se carga el texto y se compara su huella antes de correrlo.
+- El conector de Supabase de Claude solo veía **ArguelloApp** (no se toca); desde el 29 dic ve `junior-eventos`. El SQL se corrió desde el navegador de la app, con la sesión del usuario en supabase.com: el editor no acepta pegar con el teclado, se carga el texto y se compara su huella antes de correrlo.
 - En esta PC ya están Git, Node 24 y Python, y `git push` funciona (sesión de `lovera2025`). No está `gh`: se publica con merge a `main` y push.
 - El sandbox modifica `tsconfig.json` solo: `git checkout -- tsconfig.json` antes de commitear.
 
@@ -190,7 +218,7 @@
 - **Avisos de MP y Talo con reintento:** si falla algo momentáneo (base, red) responden error para que MP/Talo los reintenten. Antes respondían OK y la compra quedaba pendiente con la plata cobrada.
 - **Admin → Compras → "Revisar pago":** consulta MP/Talo para una compra pendiente ("pagué y no me llegó"); si estaba paga, emite y manda el mail.
 - **PIN en producción:** con la base nueva (`app_pins` vacía) y sin `ADMIN_PIN` en Vercel, el PIN de jefe era `1234`. Ahora en producción un PIN débil (1234 o menos de 6) nunca abre sesión: **hay que cargar `ADMIN_PIN` y `SCANNER_PIN` en Vercel** (ver paso 5).
-- **Visual:** portada del celular con abanico de 3 flyers; imagen para compartir el link (portada y una por fiesta con flyer, nombre, fecha y lugar, letra Righteous: `app/opengraph-image.tsx`, `app/fiesta/[slug]/opengraph-image.tsx`); la web muestra solo los medios de pago activos (antes siempre decía "Mercado Pago o Transferencia"); textos chicos a 12 px y más contraste; páginas de error y "no existe" con la marca; "Pago no realizado" deja probar de nuevo con la misma reserva; la pantalla de pago manda a las entradas si ya está paga.
+- **Visual:** portada del celular con abanico de 3 flyers; imagen para compartir el link (portada y una por fiesta con flyer, nombre, fecha y lugar, letra Righteous: `app/opengraph-image.tsx`, `app/(publico)/fiesta/[slug]/opengraph-image.tsx`); la web muestra solo los medios de pago activos (antes siempre decía "Mercado Pago o Transferencia"); textos chicos a 12 px y más contraste; páginas de error y "no existe" con la marca; "Pago no realizado" deja probar de nuevo con la misma reserva; la pantalla de pago manda a las entradas si ya está paga.
 - Otros: cerrar la fiesta no borra los "pago sin cupo"; el mail se reintenta aunque el envío tire excepción; `/api/talo/sync` no da error sin Talo; tests nuevos (reservas, pago sin cupo, reintentos, PDF/mail con emojis y HTML, login en producción).
 - **Migración nueva:** `supabase/migrations/2026_11_reservas_y_problemas.sql` (columna `ordenes.problema` + índice). `npm run verify:supabase` avisa si falta.
 
@@ -300,9 +328,9 @@
 | Reglas de tipos y disponibilidad | `lib/entradas/tipos.ts` |
 | Diseños de entrada | `lib/entradas/estilos.ts`, `components/entradas/EntradaCard.tsx`, `lib/pdf/ticket.ts` |
 | Datos (mock / Supabase) | `lib/db/index.ts`, `lib/mock/db.ts`, `lib/mock/seed.ts`, `lib/supabase/queries.ts` |
-| Público | `app/page.tsx`, `app/fiesta/[slug]/page.tsx`, `components/publico/*` |
-| Mis entradas (por dispositivo) | `app/mis-entradas/page.tsx`, `components/publico/MisEntradasLista.tsx`, `lib/entradas/guardadas.ts` |
-| Pago y éxito | `app/comprar/pago/page.tsx`, `app/compra/exito/page.tsx`, `components/comprar/TicketQrPanel.tsx` |
+| Público | `app/(publico)/page.tsx`, `app/(publico)/fiesta/[slug]/page.tsx`, `components/publico/*` |
+| Mis entradas (por dispositivo) | `app/(publico)/mis-entradas/page.tsx`, `components/publico/MisEntradasLista.tsx`, `lib/entradas/guardadas.ts` |
+| Pago y éxito | `app/(publico)/comprar/pago/page.tsx`, `app/(publico)/compra/exito/page.tsx`, `components/comprar/TicketQrPanel.tsx` |
 | Staff | `app/staff/page.tsx`, `components/auth/PinGate.tsx`, `components/scanner/QRScanner.tsx` |
 | Admin | `components/admin/AdminDashboard.tsx`, `TiposEntradaPanel.tsx`, `BrandingForm.tsx`, `VentasGenerales.tsx` |
 | SQL | `supabase/schema.sql`, `supabase/migrations/2026_11_modo_prueba_proximamente_anulaciones.sql`, `supabase/seeds/recepciones_2026.sql` |
@@ -313,7 +341,7 @@
 | Marca | `public/marca/`, `components/publico/Marca.tsx`, `scripts/preparar-marca.mjs`, `scripts/make-icons.mjs` |
 | Reservas y pago sin cupo | `lib/entradas/tipos.ts` (`reservasVigentes`), `lib/payments/reserva.ts`, `lib/payments/problemas.ts`, `app/api/admin/ordenes/[id]/devuelta`, `.../revisar` |
 | Supabase de a páginas / tope por IP | `lib/supabase/paginar.ts`, `lib/limite.ts` |
-| Imagen para compartir | `app/opengraph-image.tsx`, `app/fiesta/[slug]/opengraph-image.tsx`, `lib/og.ts` |
+| Imagen para compartir | `app/opengraph-image.tsx`, `app/(publico)/fiesta/[slug]/opengraph-image.tsx`, `lib/og.ts` |
 | Tests | `tests/*.test.ts`, `vitest.config.mts` |
 
 ---

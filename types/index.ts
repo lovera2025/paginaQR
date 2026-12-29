@@ -117,6 +117,13 @@ export interface Branding {
   politicaAnulacion: string;
 }
 
+/** Pausa de toda la página pública. La web solo la lee: se cambia en la base (ver docs/CONTEXTO.md). */
+export interface PausaPagina {
+  activa: boolean;
+  /** Texto debajo de "Página no disponible". Vacío = texto estándar. */
+  mensaje: string;
+}
+
 export type PaymentMethod = "mp" | "talo";
 
 /** web = compra online; contrato = entrega de oficina a un alumno; mostrador = venta de oficina. */

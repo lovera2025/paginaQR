@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { createOrdenPendiente } from "@/lib/db";
+import { createOrdenPendiente, getPausa } from "@/lib/db";
 import { normalizarDni, normalizarNacimiento, validarIdentidad } from "@/lib/entradas/identidad";
 import { crearLimite, ipDe } from "@/lib/limite";
 import { getModoPagos } from "@/lib/payments/modo";
 import { ordenPublica } from "@/lib/entradas/publica";
+import { DEFAULT_MENSAJE_PAUSA, TITULO_PAGINA_PAUSADA } from "@/lib/evento/messages";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,15 @@ export const dynamic = "force-dynamic";
 const compras = crearLimite("checkout", 15, 10 * 60 * 1000);
 
 export async function POST(request: Request) {
+  // Página pausada: tampoco se compra desde una pestaña que quedó abierta.
+  const pausa = await getPausa();
+  if (pausa.activa) {
+    return NextResponse.json(
+      { error: `${TITULO_PAGINA_PAUSADA}. ${pausa.mensaje.trim() || DEFAULT_MENSAJE_PAUSA}` },
+      { status: 503 }
+    );
+  }
+
   const ip = ipDe(request);
   if (compras.bloqueado(ip)) {
     return NextResponse.json(
