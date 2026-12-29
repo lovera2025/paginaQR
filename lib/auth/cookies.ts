@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { panelCerrado } from "@/lib/auth/panel";
 import { getAppPins, revisionDelRol } from "@/lib/auth/pins";
 import { debeRenovarse, duracionSesion, firmarSesion, leerSesion, type AuthRole, type AuthSession } from "@/lib/auth/session";
 
@@ -28,19 +29,22 @@ export function getAuthSession(): AuthSession | null {
 export async function isSessionValid(): Promise<boolean> {
   const session = getAuthSession();
   if (!session) return false;
-  const pins = await getAppPins();
+  const [pins, cerrado] = await Promise.all([getAppPins(), panelCerrado()]);
+  if (cerrado) return false;
   return session.pinRevision === revisionDelRol(session.role, pins);
 }
 
 /**
  * Sesión vigente con permiso para ese rol (null si no hay o no alcanza).
+ * Con el panel cerrado no vale ninguna sesión.
  * Si la base no responde y no hay PIN en memoria tira `PinsNoDisponibles` (un corte no es "sesión vencida").
  */
 export async function sesionCon(role: AuthRole): Promise<AuthSession | null> {
   const session = getAuthSession();
   if (!session) return null;
 
-  const pins = await getAppPins();
+  const [pins, cerrado] = await Promise.all([getAppPins(), panelCerrado()]);
+  if (cerrado) return null;
   // La puerta tiene su propia revisión: cambiar solo el PIN de puerta no saca al organizador.
   if (session.pinRevision !== revisionDelRol(session.role, pins)) return null;
 

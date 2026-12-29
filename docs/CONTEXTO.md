@@ -1,7 +1,7 @@
 # PaginaQR / Junior Eventos — Contexto del proyecto
 
 > Documento de referencia para continuar el desarrollo en cualquier chat/sesión.
-> Última actualización: **29 diciembre 2026** — Ya se hicieron todas las recepciones 2026 y la página pública quedó **pausada** ("Página no disponible. Hasta próximo aviso."). Ver **Sesión 29 dic**.
+> Última actualización: **29 diciembre 2026** — Ya se hicieron todas las recepciones 2026 y la página pública quedó **pausada** ("Página no disponible. Hasta próximo aviso.") y el panel, **cerrado**. Ver **Sesión 29 dic**.
 > **Para retomar en un chat nuevo:** "leé `docs/CONTEXTO.md` y seguimos con lo pendiente" → ir a **Sesión 29 dic** → "Antes de reactivar".
 
 ## Sesión 29 dic — página pausada hasta próximo aviso
@@ -9,27 +9,30 @@
 Ya se hicieron **todas** las recepciones, Pinaroli incluida (en la base figura "pausado", que en la portada se lee POSTERGADA).
 
 ### Qué hace
-- Con la pausa prendida, todas las páginas públicas (`/`, `/fiesta/*`, `/comprar/*`, `/compra/*`, `/mis-entradas`, `/entrega/*`) muestran solo el aviso, y `POST /api/checkout` responde 503 sin crear nada.
-- Siguen andando el panel, la oficina, el scanner y los avisos de Mercado Pago y Talo.
-- El panel muestra el cartel "Página pausada", **sin botón**.
-- El aviso no tiene acceso a Login/Staff: se entra escribiendo `junioreventos.vercel.app/staff`.
-- **Decisión del usuario: mientras está pausada, al panel entra solo él.** No depende del código sino de los PIN: Panel → Seguridad → "Cambiar los dos PIN" saca a todos (organizador y puerta) de todos los celulares.
+Dos llaves en `app_branding`, en la base:
+- **`pagina_pausada`**: todas las páginas públicas (`/`, `/fiesta/*`, `/comprar/*`, `/compra/*`, `/mis-entradas`, `/entrega/*`) muestran solo el aviso, y `POST /api/checkout` responde 503 sin crear nada.
+- **`panel_cerrado`** (solo vale con la página pausada): `/staff`, `/admin`, `/oficina`, `/scanner` y `/puerta` muestran el mismo aviso. No entra nadie, ni con el PIN correcto ni con una sesión abierta. Al reactivar la página, el panel se abre solo.
 
-### Cómo se reactiva (o se vuelve a pausar)
-**Decisión del usuario: solo la reactivan él o Claude cuando él lo pide.** Quien tenga el PIN de organizador no puede. No agregar un botón ni una ruta para esto sin que lo pida.
-- Pidiéndoselo a Claude: con el conector de Supabase, en el proyecto `junior-eventos`.
-- A mano: supabase.com → `junior-eventos` → Table Editor → `app_branding` → `pagina_pausada`.
+Siguen andando los avisos de Mercado Pago y Talo: un pago tardío queda registrado.
+
+### Cómo se abre y se cierra
+**Decisión del usuario: solo él, o Claude cuando él lo pide, reactiva la página y abre el panel.** No agregar un botón ni una ruta para esto sin que lo pida.
+- Pidiéndoselo a Claude ("reactivá la página", "abrí el panel", "cerrá el panel"): con el conector de Supabase, en el proyecto `junior-eventos`.
+- A mano: supabase.com → `junior-eventos` → Table Editor → `app_branding`.
 
 ```sql
-UPDATE app_branding SET pagina_pausada = false WHERE id = 'default'; -- reactivar (true = pausar)
+UPDATE app_branding SET panel_cerrado = false WHERE id = 'default';  -- abrir el panel (la página sigue pausada)
+UPDATE app_branding SET panel_cerrado = true WHERE id = 'default';   -- cerrar el panel
+UPDATE app_branding SET pagina_pausada = false WHERE id = 'default'; -- reactivar todo (true = pausar)
 UPDATE app_branding SET pausa_mensaje = 'Volvemos en marzo.' WHERE id = 'default'; -- otro texto (vacío = "Hasta próximo aviso.")
 ```
-El cambio se ve en el momento, sin volver a publicar.
+Se ve en el momento, sin volver a publicar (cerrar el panel puede tardar unos segundos). **Con el panel abierto entra cualquiera que sepa un PIN**: si tiene que entrar solo el usuario, que cambie los dos PIN (Panel → Seguridad).
 
 ### Cómo está hecho
-- Columnas `app_branding.pagina_pausada` y `pausa_mensaje` (`supabase/migrations/2026_12_pausa_pagina.sql`). `getPausa()` solo lee; si faltan las columnas o falla la consulta, la página se considera abierta.
+- Columnas `app_branding.pagina_pausada`, `pausa_mensaje` y `panel_cerrado` (`supabase/migrations/2026_12_pausa_pagina.sql` y `2026_12_panel_cerrado.sql`). `getPausa()` solo lee; si faltan las columnas o falla la consulta, la página se considera abierta.
 - Las páginas públicas pasaron a `app/(publico)/` (las direcciones no cambian) y el aviso lo pone `app/(publico)/layout.tsx`. La portada y la fiesta además cortan con `return null`: si no, Next manda igual los datos escondidos en el código. **Una página pública nueva va en esa carpeta**, y si carga datos necesita el mismo corte.
-- Probarla sin tocar la base real: `PAGINA_PAUSADA=1` antes de `npm run sandbox`. Tests: `tests/pausa.test.ts`.
+- El cierre del panel se corta en el servidor: `lib/auth/panel.ts`, usado por `sesionCon`, `/api/auth/check` y `/api/auth/pin`. `components/auth/SoloPanelAbierto.tsx` pone el aviso en los layouts del equipo.
+- Probarla sin tocar la base real: `PAGINA_PAUSADA=1` y `PANEL_CERRADO=1` antes de `npm run sandbox`. Tests: `tests/pausa.test.ts`.
 
 ### Antes de reactivar
 Las 9 fiestas 2026 siguen publicadas y vuelven a aparecer tal cual. Conviene cerrarlas (Panel → Resumen → Cerrar fiesta) y cargar las nuevas.

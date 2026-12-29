@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { setAuthCookie, type AuthRole } from "@/lib/auth/cookies";
+import { panelCerrado } from "@/lib/auth/panel";
 import { getAppPins, isWeakPin, revisionDelRol } from "@/lib/auth/pins";
 import { getAppMode } from "@/lib/config";
 import { pinIgual } from "@/lib/auth/session";
+import { TITULO_PAGINA_PAUSADA } from "@/lib/evento/messages";
 import { crearLimite, ipDe } from "@/lib/limite";
 
 /**
@@ -29,10 +31,15 @@ export async function POST(request: Request) {
   }
 
   let pins;
+  let cerrado;
   try {
-    pins = await getAppPins();
+    [pins, cerrado] = await Promise.all([getAppPins(), panelCerrado()]);
   } catch {
     return NextResponse.json({ error: "Sin conexión. Probá de nuevo en unos segundos." }, { status: 503 });
+  }
+  // Panel cerrado: no entra nadie, ni con el PIN correcto (y no se dice si era correcto).
+  if (cerrado) {
+    return NextResponse.json({ error: `${TITULO_PAGINA_PAUSADA}.` }, { status: 503 });
   }
   // En producción un PIN débil (1234 o menos de 6 caracteres, ej. el de prueba que queda si no se
   // configuró ninguno) nunca abre sesión: cualquiera lo adivinaría.

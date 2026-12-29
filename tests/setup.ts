@@ -28,6 +28,7 @@ beforeEach(() => {
   globalThis.__mockPaymentSettings = undefined;
   globalThis.__mockPins = undefined;
   globalThis.__pinsCache = undefined;
+  globalThis.__panelCache = undefined;
   globalThis.__mockRecuperarIntentos = undefined;
   globalThis.__limites = undefined;
 });

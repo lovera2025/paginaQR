@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getBranding } from "@/lib/db";
+import { getBranding, getPausa } from "@/lib/db";
 import { Marca } from "@/components/publico/Marca";
 import { SiteFooter } from "@/components/publico/SiteFooter";
 import { MisEntradasLista } from "@/components/publico/MisEntradasLista";
@@ -14,6 +14,7 @@ export const metadata: Metadata = {
 };
 
 export default async function MisEntradasPage() {
+  if ((await getPausa()).activa) return null; // El aviso lo pone el layout.
   const branding = await getBranding();
   return (
     <main className="min-h-screen bg-noche">
